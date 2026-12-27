@@ -1,0 +1,43 @@
+{"t": 0.0, "module": "scenario", "event": "START UNAUTH_CMD_AUTH", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["landing site = approved landing zone (-650,650) m"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: UNAUTH_CMD", "intended_effect": "Deliver a forged 'land at approved site' command (interruption + recovery at a safe location).", "engagement": 1}
+{"t": 82.2, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 84.1, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 86.0, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 87.9, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 89.8, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 91.7, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 93.6, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 95.5, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 97.4, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 99.3, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 101.2, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 103.1, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 105.0, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 106.9, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 108.8, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 110.7, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 112.5, "module": "monitor", "event": "EFFECT_NOT_OBSERVED after 30 s"}
+{"t": 112.6, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 114.5, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 116.4, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 118.3, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 120.2, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 122.1, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 124.0, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 125.9, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 127.8, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 129.7, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 131.6, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 133.5, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 135.4, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 137.3, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 139.2, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 141.1, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 143.0, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 144.9, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 146.8, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 148.7, "module": "uav", "event": "injected LAND_AT -> REJECTED_AUTH"}
+{"t": 150.4, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): COMPLETED", "end_reason": "mission completed"}

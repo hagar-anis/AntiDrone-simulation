@@ -1,0 +1,5 @@
+{"t": 0.0, "module": "scenario", "event": "START BASELINE", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "decision", "event": "DECISION: NO ACTION (baseline run)"}
+{"t": 150.4, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): COMPLETED", "end_reason": "mission completed"}

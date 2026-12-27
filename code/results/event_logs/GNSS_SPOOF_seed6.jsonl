@@ -1,0 +1,7 @@
+{"t": 0.0, "module": "scenario", "event": "START GNSS_SPOOF", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["push dir +0 deg accepted; predicted displaced hover point (-383,-236) m"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: GNSS_SPOOF", "intended_effect": "Bias the UAV position estimate so it hovers at a displaced, safe point instead of over the asset (diversion).", "engagement": 1}
+{"t": 100.5, "module": "monitor", "event": "EFFECT_OBSERVED", "evidence": "position disagreement e(k)=31 m"}
+{"t": 149.0, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): DIVERTED", "end_reason": "UAV believes mission done (not over true target)"}

@@ -1,0 +1,14 @@
+{"t": 0.0, "module": "scenario", "event": "START GNSS_SPOOF_ABRUPT", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["push dir +0 deg accepted; predicted displaced hover point (-383,-236) m"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: GNSS_SPOOF", "intended_effect": "Bias the UAV position estimate so it hovers at a displaced, safe point instead of over the asset (diversion).", "engagement": 1}
+{"t": 88.0, "module": "safety", "event": "UAV navigation filter reset (jump 448 m)"}
+{"t": 88.5, "module": "monitor", "event": "EFFECT_OBSERVED", "evidence": "position disagreement e(k)=443 m"}
+{"t": 120.0, "module": "decision", "event": "EFFECT_CEASED: UAV outbound beyond engagement zone; re-armed"}
+{"t": 126.0, "module": "safety", "event": "UAV navigation filter reset (jump 449 m)"}
+{"t": 151.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.2, "closing_mps": 13.85, "cpa_m": 25.3}
+{"t": 151.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["push dir +0 deg accepted; predicted displaced hover point (-391,-222) m"]}
+{"t": 151.0, "module": "decision", "event": "EFFECT_ENGAGED: GNSS_SPOOF", "intended_effect": "Bias the UAV position estimate so it hovers at a displaced, safe point instead of over the asset (diversion).", "engagement": 2}
+{"t": 157.0, "module": "safety", "event": "UAV navigation filter reset (jump 450 m)"}
+{"t": 189.2, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): DIVERTED", "end_reason": "UAV believes mission done (not over true target)"}

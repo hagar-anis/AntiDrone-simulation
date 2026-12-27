@@ -1,0 +1,104 @@
+{
+  "dataset": {
+    "threat": 100,
+    "benign": 100
+  },
+  "default_threshold": {
+    "TP": 100,
+    "TN": 80,
+    "FP": 20,
+    "FN": 0,
+    "accuracy": 0.9,
+    "precision": 0.833,
+    "recall": 1.0,
+    "f1": 0.909,
+    "fpr": 0.2,
+    "cpa_threshold": 200
+  },
+  "sweep": [
+    {
+      "TP": 100,
+      "TN": 95,
+      "FP": 5,
+      "FN": 0,
+      "accuracy": 0.975,
+      "precision": 0.952,
+      "recall": 1.0,
+      "f1": 0.976,
+      "fpr": 0.05,
+      "cpa_threshold": 100
+    },
+    {
+      "TP": 100,
+      "TN": 91,
+      "FP": 9,
+      "FN": 0,
+      "accuracy": 0.955,
+      "precision": 0.917,
+      "recall": 1.0,
+      "f1": 0.957,
+      "fpr": 0.09,
+      "cpa_threshold": 150
+    },
+    {
+      "TP": 100,
+      "TN": 80,
+      "FP": 20,
+      "FN": 0,
+      "accuracy": 0.9,
+      "precision": 0.833,
+      "recall": 1.0,
+      "f1": 0.909,
+      "fpr": 0.2,
+      "cpa_threshold": 200
+    },
+    {
+      "TP": 100,
+      "TN": 74,
+      "FP": 26,
+      "FN": 0,
+      "accuracy": 0.87,
+      "precision": 0.794,
+      "recall": 1.0,
+      "f1": 0.885,
+      "fpr": 0.26,
+      "cpa_threshold": 250
+    },
+    {
+      "TP": 100,
+      "TN": 71,
+      "FP": 29,
+      "FN": 0,
+      "accuracy": 0.855,
+      "precision": 0.775,
+      "recall": 1.0,
+      "f1": 0.873,
+      "fpr": 0.29,
+      "cpa_threshold": 300
+    },
+    {
+      "TP": 100,
+      "TN": 56,
+      "FP": 44,
+      "FN": 0,
+      "accuracy": 0.78,
+      "precision": 0.694,
+      "recall": 1.0,
+      "f1": 0.82,
+      "fpr": 0.44,
+      "cpa_threshold": 400
+    },
+    {
+      "TP": 100,
+      "TN": 44,
+      "FP": 56,
+      "FN": 0,
+      "accuracy": 0.72,
+      "precision": 0.641,
+      "recall": 1.0,
+      "f1": 0.781,
+      "fpr": 0.56,
+      "cpa_threshold": 500
+    }
+  ]
+}

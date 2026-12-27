@@ -1,0 +1,1517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>False Horizon | CPS Anti-Drone Simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  HOW THIS WORKS (for the team)
+  1. Python (sim.py) runs the model. export_replay.py records every scenario into replay_data.js.
+  2. This page only PLAYS BACK those recordings in a 3D world. No physics happens here.
+  3. All 10 scenarios use the same seed, so they are identical until the moment the
+     anti-drone system engages (t = 91 s). That is why "Live Ops" can let you pick the
+     response at that moment: it simply switches to the matching recording.
+  Sections are numbered so each part is easy to explain.
+-->
+<style>
+  :root{
+    --glass:rgba(10,18,32,.72); --line:rgba(255,255,255,.09); --txt:#eef4ff; --dim:#9aa6b8; --mute:#6f7a8c;
+    --cyan:#41d9ff; --red:#ff4d5e; --amber:#ffb23e; --green:#38e3a1; --violet:#a98bff;
+    --mono:"Consolas","Cascadia Mono","Menlo",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#9ec3e6;color:var(--txt);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+  #scene{position:fixed;inset:0}
+  #vignette,#danger{position:absolute;inset:0;pointer-events:none}
+  #vignette{background:radial-gradient(ellipse 80% 80% at 50% 45%, transparent 56%, rgba(0,0,12,.30) 100%)}
+  #danger{opacity:0;transition:opacity .3s linear;background:radial-gradient(ellipse 74% 74% at 50% 50%, rgba(95,0,0,.16) 10%, rgba(150,10,10,.64) 100%)}
+  .glass{position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:14px;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(0,0,0,.22)}
+  h3{font-size:12px;letter-spacing:0;color:var(--dim);font-weight:500;margin-bottom:8px}
+  .btn{cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--txt);border-radius:9px;
+    padding:6px 10px;font-size:12px;white-space:nowrap;transition:background-color .15s,color .15s,border-color .15s}
+  .btn:hover{background:rgba(255,255,255,.16)}
+  .btn.on{background:#fff;color:#0a1220;border-color:#fff;font-weight:600}
+  .seg{display:flex;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+  .seg .btn{border:none;background:none;padding:6px 11px}
+  .seg .btn.on{background:#fff;color:#0a1220}
+  .ok{color:var(--green)} .bad{color:var(--red)}
+
+  /* ---------- top bar ---------- */
+  #top{top:12px;left:12px;right:12px;height:54px;display:flex;align-items:center;gap:8px;padding:0 12px}
+  #brand{display:flex;align-items:center;gap:10px;white-space:nowrap;margin-right:4px;flex-shrink:0}
+  #brand .logo{width:32px;height:32px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;overflow:hidden}
+  #brand b{font-size:15px;font-weight:600;letter-spacing:.01em} #brand span{display:block;font-size:11px;color:var(--dim);letter-spacing:0}
+  #simBadge{font:500 11px var(--mono);letter-spacing:0;color:var(--dim);border:1px solid var(--line);padding:4px 8px;border-radius:8px;flex-shrink:0;white-space:nowrap}
+  #scSelect{background:rgba(255,255,255,.08);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:7px 8px;font-size:12px;flex:0 1 auto;min-width:72px;max-width:220px}
+  #scSelect option{color:#000}
+  .grow{flex:1}
+
+  /* ---------- side panels ---------- */
+  #left{top:78px;left:12px;width:280px;bottom:104px;padding:14px;overflow:auto;transition:transform .35s}
+  #right{top:78px;right:12px;width:300px;bottom:104px;padding:14px;display:flex;flex-direction:column;gap:12px;transition:transform .35s}
+  body.clean #left{transform:translateX(-320px)} body.clean #right{transform:translateX(340px)}
+  #scTitle{font-size:16px;font-weight:600;margin-bottom:3px} #scDesc{color:var(--dim);font-size:12px;margin-bottom:12px}
+  .defs{display:grid;grid-template-columns:1fr auto;gap:4px 8px;font-size:12px;margin-bottom:14px}
+  .step{position:relative;padding:0 0 11px 20px;opacity:.35;transition:opacity .3s}
+  .step:before{content:"";position:absolute;left:0;top:3px;width:10px;height:10px;border-radius:50%;border:2px solid var(--dim)}
+  .step:after{content:"";position:absolute;left:5px;top:15px;bottom:0;width:1px;background:var(--line)}
+  .step:last-child:after{display:none}
+  .step b{display:block;font-size:12px} .step small{color:var(--dim);font:11px var(--mono)}
+  .step.done{opacity:1} .step.done:before{border-color:var(--cyan);background:var(--cyan)}
+  .step.win:before{border-color:var(--green);background:var(--green)} .step.fail:before{border-color:var(--red);background:var(--red)}
+  .tele{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .tile{border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:rgba(255,255,255,.04)}
+  .tile small{display:block;color:var(--dim);font-size:11px;letter-spacing:0}
+  .tile div{font:500 16px var(--mono);font-variant-numeric:tabular-nums}
+  canvas.scope{width:100%;height:86px;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.25)}
+  .bar{height:7px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+  .bar>div{height:100%;width:100%;background:var(--green);transition:width .2s}
+  #log{flex:1;overflow:auto;font:11px/1.45 var(--mono);min-height:60px}
+  #log div{padding:2px 6px;border-radius:5px;opacity:.3;border-left:2px solid transparent}
+  #log div.past{opacity:1} #log div.now{background:rgba(255,255,255,.07);border-left-color:var(--cyan)}
+  #log em{font-style:normal;color:var(--dim)}
+
+  /* ---------- bottom timeline ---------- */
+  #bottom{left:12px;right:12px;bottom:12px;height:80px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+  #ctrl{display:flex;align-items:center;gap:8px}
+  #clock{font:500 14px var(--mono);font-variant-numeric:tabular-nums;min-width:110px}
+  #track{position:relative;height:26px;cursor:pointer}
+  #track .rail{position:absolute;left:0;right:0;top:10px;height:6px;border-radius:4px;background:rgba(255,255,255,.12)}
+  #track .win{position:absolute;top:8px;height:10px;border-radius:4px;background:rgba(255,77,94,.28);border:1px solid rgba(255,77,94,.55)}
+  #track .fill{position:absolute;left:0;top:10px;height:6px;border-radius:4px;background:var(--cyan)}
+  #track .mk{position:absolute;top:2px;width:2px;height:22px;border-radius:2px}
+  #track .head{position:absolute;top:3px;width:4px;height:20px;margin-left:-2px;border-radius:3px;background:#fff}
+
+  /* ---------- labels, alerts, captions ---------- */
+  .lbl{position:fixed;pointer-events:none;transform:translate(-50%,-100%);font:500 11px var(--mono);padding:4px 8px;border-radius:6px;
+    white-space:nowrap;background:rgba(8,16,30,.7);border:1px solid rgba(255,255,255,.16);letter-spacing:.02em;color:#fff}
+  .lbl.big{font-size:12px;padding:5px 9px}
+  #alert{position:fixed;top:84px;left:50%;transform:translateX(-50%);font:600 13px var(--mono);letter-spacing:.04em;padding:8px 16px;
+    border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;background:rgba(8,16,30,.82);z-index:5}
+  #caption{position:fixed;left:50%;bottom:108px;transform:translateX(-50%);width:min(760px,60vw);text-align:center;display:none;
+    padding:14px 22px;font-size:16px;line-height:1.5;z-index:6}
+  #caption small{display:block;font:500 11px var(--mono);letter-spacing:.02em;color:var(--cyan);margin-bottom:4px}
+
+  /* ---------- duel view headers ---------- */
+  .pane{position:fixed;top:78px;display:none;padding:8px 14px;text-align:center;z-index:4}
+  .pane b{display:block;font-size:13px;font-weight:600;letter-spacing:0} .pane span{font:600 12px var(--mono);color:var(--dim)}
+  #paneL{left:25%;transform:translateX(-50%)} #paneR{left:75%;transform:translateX(-50%)}
+  #divider{position:fixed;top:0;bottom:0;left:50%;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 12px rgba(0,0,0,.4);display:none;z-index:3}
+  body.duel .pane, body.duel #divider{display:block}
+  body.duel #left, body.duel #right{display:none}
+  body.duel .lbl{display:none !important}
+
+  /* ---------- modals (intro, engage, stamp, wall) ---------- */
+  .modal{position:fixed;inset:0;display:none;place-items:center;background:rgba(4,10,20,.45);z-index:20}
+  .modal .card{padding:26px 30px;border-radius:18px;background:rgba(10,18,32,.9);border:1px solid var(--line);max-width:960px;
+    animation:pop .24s cubic-bezier(.2,.8,.2,1);backdrop-filter:blur(10px)}
+  @keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:scale(1);opacity:1}}
+  .kicker{font:500 12px var(--mono);letter-spacing:.02em;color:var(--red)}
+  .card h1{font-size:28px;font-weight:600;margin:8px 0} .card p{color:var(--dim);margin-bottom:16px;max-width:640px}
+  .opts{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+  .grp h4{font-size:12px;font-weight:500;color:var(--dim);margin-bottom:8px}
+  .opt{display:block;width:100%;text-align:left;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--txt);
+    border-radius:10px;padding:9px 10px;margin-bottom:6px;font-size:12px;transition:background-color .15s,border-color .15s}
+  .opt:hover{border-color:var(--cyan);background:rgba(255,255,255,.08)}
+  .btn:focus-visible,.opt:focus-visible,#scSelect:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  .btn:active,.opt:active{transform:scale(.98)}
+  .opt small{display:block;color:var(--dim);font-size:10.5px;margin-top:2px}
+  #stamp h1{font:600 40px var(--mono);letter-spacing:.02em;text-align:center}
+  #stamp .grid{display:grid;grid-template-columns:repeat(4,auto);gap:10px 26px;margin:18px 0}
+  #stamp .grid small{display:block;color:var(--dim);font-size:11px}
+  #stamp .grid b{font:500 18px var(--mono);font-variant-numeric:tabular-nums}
+  #stLim{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:4px 0 18px;max-width:900px}
+  #stLim .box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.04)}
+  #stLim h4,.limBox h4{font-size:12px;font-weight:600;margin-bottom:8px}
+  #stLim ul,.limBox ul{padding-left:18px;font-size:12px;line-height:1.5;color:#dbe5f7} #stLim li,.limBox li{margin-bottom:3px}
+  .limBox{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:rgba(255,255,255,.04);margin-top:16px}
+  #wall{position:fixed;inset:0;display:none;z-index:30;background:rgba(6,12,24,.96);padding:36px;overflow:auto}
+  #wallGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:18px}
+  .wc{border:1px solid var(--line);border-radius:12px;padding:13px;background:rgba(255,255,255,.04);cursor:pointer}
+  .wc:hover{border-color:var(--cyan)} .wc h4{font-size:13px;margin-bottom:8px}
+  .wc .row{display:flex;justify-content:space-between;font-size:12px;margin:3px 0} .wc .row span{color:var(--dim)}
+  .meter{height:6px;border-radius:4px;background:rgba(255,255,255,.08);margin:2px 0 7px;overflow:hidden} .meter div{height:100%}
+  /* ---- v3 additions: attack chain, architecture, camera/exfil, help ---- */
+  #chainStrip{position:fixed;top:74px;left:50%;transform:translateX(-50%);display:none;gap:4px;z-index:5;padding:6px 10px;align-items:center}
+  body.showchain #chainStrip{display:flex}
+  #chainStrip .cs{display:flex;align-items:center;gap:4px}
+  #chainStrip .cs b{font:600 10px var(--mono);letter-spacing:.03em;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:rgba(255,255,255,.04);color:var(--dim);white-space:nowrap;transition:color .2s,border-color .2s,background-color .2s}
+  #chainStrip .cs.on b{color:#fff;border-color:var(--cyan);background:rgba(255,255,255,.08)}
+  #chainStrip .ar{color:var(--dim);font-size:11px}
+  .ciaTag{display:inline-block;font:600 10px var(--mono);letter-spacing:.06em;padding:2px 7px;border-radius:6px}
+  #ciaWrap{margin:2px 0 10px}
+  #arch{margin:2px 0 14px}
+  #arch svg,#archBig svg{width:100%;height:auto;display:block}
+  .archblk{fill:rgba(255,255,255,.05);stroke:var(--line);stroke-width:1}
+  .archblk.hit{fill:rgba(255,77,94,.25);stroke:var(--red);stroke-width:1.6}
+  .atx{fill:#cdd8ec;font-family:"Segoe UI",sans-serif;font-weight:600}
+  .atx.hit{fill:#ff9aa5}
+  .aar{stroke:#6f7f9c;stroke-width:1.1;fill:none}
+  .aar.vid{stroke:#38e3a1} .aar.cmd{stroke:#ffb23e}
+  .mtiles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .recdot{position:fixed;pointer-events:none;transform:translate(-50%,-50%);font:600 10px var(--mono);color:#fff;background:rgba(255,45,58,.9);padding:2px 7px;border-radius:20px;display:none;z-index:6}
+  #help .card,#archPanel .card{max-width:920px;max-height:86vh;overflow:auto;text-align:left}
+  #help h2,#archPanel h2{font-size:18px;margin:0 0 10px} #help h4{color:var(--txt);font-size:13px;font-weight:600;margin:16px 0 8px}
+  #help .gl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12.5px} #help .gl b{color:#fff;font-family:var(--mono);white-space:nowrap}
+  #help .two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  #help ul,#archPanel ul{padding-left:18px;font-size:12.5px;line-height:1.55;margin:0} #help li,#archPanel li{margin-bottom:3px}
+  #archLegend{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;font-size:12.5px}
+  #archLegend .al{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  #archLegend .al b{display:block;margin-bottom:3px}
+  /* ---- v4 cinematic look ---- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:4;display:none}
+  body.hud #hud{display:block}
+  #hud .vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 54%,rgba(0,8,20,.5) 100%)}
+  #hud .scan{position:absolute;inset:0;opacity:.45;mix-blend-mode:overlay;
+    background:repeating-linear-gradient(to bottom,rgba(255,255,255,.05) 0 1px,rgba(0,0,0,0) 1px 3px)}
+  #hud .cr{position:absolute;width:30px;height:30px;border:2px solid rgba(65,217,255,.45)}
+  #hud .tl{top:70px;left:8px;border-right:0;border-bottom:0} #hud .tr{top:70px;right:8px;border-left:0;border-bottom:0}
+  #hud .bl{bottom:102px;left:8px;border-right:0;border-top:0} #hud .br{bottom:102px;right:8px;border-left:0;border-top:0}
+  #minimap{position:fixed;left:300px;bottom:112px;width:186px;z-index:5;padding:8px;display:none;cursor:pointer;transition:width .18s ease, left .18s ease, bottom .18s ease}
+  #minimap.big{width:440px;bottom:96px}
+  body.hud #minimap{display:block} body.clean.hud #minimap{left:14px}
+  #minimap canvas{width:100%;height:auto;display:block;border-radius:8px;background:rgba(2,8,18,.5)}
+  #minimap .mh .exp{color:var(--cyan);font-weight:600}
+  #minimap .mh{display:flex;justify-content:space-between;font:500 10px var(--mono);color:var(--dim);margin-bottom:4px}
+  #minimap .mh .st{color:var(--cyan)}
+  .reticle{position:fixed;width:72px;height:72px;margin:-36px 0 0 -36px;pointer-events:none;z-index:5;display:none}
+  .reticle .ring{position:absolute;inset:0;border:1.5px solid rgba(255,77,94,.85);border-radius:50%;border-top-color:transparent;border-bottom-color:transparent;animation:spin 3s linear infinite}
+  .reticle .box{position:absolute;inset:16px;border:1px solid rgba(255,77,94,.9)}
+  .reticle .tag{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font:700 9px var(--mono);color:#ff6b7f;white-space:nowrap;text-shadow:0 0 6px rgba(0,0,0,.8)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  body.duel #minimap,body.duel #hud,body.duel .reticle{display:none !important}
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="hud"><div class="vig"></div><div class="scan"></div><div class="cr tl"></div><div class="cr tr"></div><div class="cr bl"></div><div class="cr br"></div></div>
+<div id="minimap" class="glass" title="Click to enlarge / shrink"><div class="mh"><span>Tactical radar</span><span class="st" id="mmState">MONITOR</span><span class="exp" id="mmExp">⤢</span></div><canvas id="mmc" width="360" height="330"></canvas></div>
+<div class="reticle" id="reticle"><div class="ring"></div><div class="box"></div><div class="tag">TRACK LOCK</div></div>
+<div id="divider"></div>
+<div id="paneL" class="pane glass"><b>NO ACTION</b><span id="paneLtxt"></span></div>
+<div id="paneR" class="pane glass"><b id="paneRtitle">WITH CYBER EFFECT</b><span id="paneRtxt"></span></div>
+
+<!-- =================== TOP BAR =================== -->
+<div id="top" class="glass">
+  <div id="brand"><div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke-linecap="round">
+    <line x1="2.5" y1="12.5" x2="17.5" y2="12.5" stroke="#fff" stroke-width="2"/>
+    <line x1="3.5" y1="10" x2="16.5" y2="5.5" stroke="#41d9ff" stroke-width="2" stroke-dasharray="3 2.2"/>
+  </svg></div><div><b>False Horizon</b><span>CPS anti-drone simulator</span></div></div>
+  <div class="seg" id="modeSeg">
+    <button class="btn on" data-m="ops">Live Ops</button>
+    <button class="btn" data-m="brief">Briefing</button>
+    <button class="btn" data-m="lib">Library</button>
+  </div>
+  <select id="scSelect" title="Scenario library"></select>
+  <div class="grow"></div>
+  <div class="seg" id="viewSeg">
+    <button class="btn on" data-v="single">Single view</button>
+    <button class="btn" data-v="duel">Duel view</button>
+  </div>
+  <button class="btn" id="duskBtn" title="K">Dusk</button>
+  <button class="btn" id="nightBtn" title="N">Night mode</button>
+  <button class="btn on" id="hudBtn" title="U">HUD</button>
+  <button class="btn" id="cleanBtn" title="H">Hide panels</button>
+  <button class="btn" id="archBtn" title="A">Architecture</button>
+  <button class="btn" id="wallBtn">Results</button>
+  <button class="btn" id="helpBtn" title="?">? Help</button>
+  <div id="simBadge">Simulation only</div>
+</div>
+
+<!-- attack chain strip (CPS cause->effect, from the lectures) -->
+<div id="chainStrip" class="glass">
+  <div class="cs" data-s="0"><b>1 · Attack</b></div><span class="ar">&#8594;</span>
+  <div class="cs" data-s="1"><b>2 · Manipulated data / command</b></div><span class="ar">&#8594;</span>
+  <div class="cs" data-s="2"><b>3 · Controller decision</b></div><span class="ar">&#8594;</span>
+  <div class="cs" data-s="3"><b>4 · Actuator / payload</b></div><span class="ar">&#8594;</span>
+  <div class="cs" data-s="4"><b>5 · Mission effect</b></div>
+</div>
+
+<!-- =================== LEFT =================== -->
+<div id="left" class="glass">
+  <h3>Active response</h3>
+  <div id="scTitle"></div><div id="scDesc"></div>
+  <div id="ciaWrap"></div>
+  <h3>CPS architecture &middot; where the attack hits</h3>
+  <div id="arch"></div>
+  <h3>Target UAV defences (modelled)</h3>
+  <div class="defs" id="defs"></div>
+  <h3>Decision workflow</h3>
+  <div id="chain"></div>
+</div>
+
+<!-- =================== RIGHT =================== -->
+<div id="right" class="glass">
+  <div>
+    <h3>Live telemetry (simulated)</h3>
+    <div class="tele">
+      <div class="tile"><small>Range to asset</small><div id="tRange">-</div></div>
+      <div class="tile"><small>Ground speed</small><div id="tSpeed">-</div></div>
+      <div class="tile"><small>Altitude</small><div id="tAlt">-</div></div>
+      <div class="tile"><small>Flight mode</small><div id="tMode">-</div></div>
+    </div>
+  </div>
+  <div>
+    <h3>Hostile payload &middot; recording mission</h3>
+    <div class="mtiles">
+      <div class="tile"><small>Footage recorded</small><div id="tRec">0.0 s</div></div>
+      <div class="tile"><small>Exfiltrated to C2</small><div id="tExf">0.0 s</div></div>
+    </div>
+  </div>
+  <div><h3>Position disagreement e(k)</h3><canvas class="scope" id="scope"></canvas></div>
+  <div><h3>Hostile C2 link <span id="linkTxt" style="float:right;font-family:var(--mono)"></span></h3><div class="bar"><div id="linkBar"></div></div></div>
+  <div id="log"></div>
+</div>
+
+<!-- =================== BOTTOM =================== -->
+<div id="bottom" class="glass">
+  <div id="ctrl">
+    <button class="btn on" id="play">Play</button>
+    <button class="btn" id="restart">Restart</button>
+    <div id="clock">t = 0.0 s</div>
+    <div class="seg" id="spdSeg"><button class="btn" data-s="0.5">0.5x</button><button class="btn" data-s="1">1x</button><button class="btn on" data-s="2">2x</button><button class="btn" data-s="6">6x</button><button class="btn" data-s="12">12x</button></div>
+    <div class="grow"></div>
+    <label style="font-size:11.5px;color:var(--dim);display:flex;gap:6px;align-items:center"><input type="checkbox" id="ghostChk" checked> baseline ghost</label>
+    <div class="seg" id="camSeg">
+      <button class="btn on" data-c="orbit">Orbit</button><button class="btn" data-c="chase">Chase</button>
+      <button class="btn" data-c="top">Top</button><button class="btn" data-c="cine">Cinematic</button>
+    </div>
+  </div>
+  <div id="track"><div class="rail"></div><div class="fill" id="fill"></div><div class="head" id="head"></div></div>
+</div>
+
+<div id="alert"></div>
+<div id="caption" class="glass"><small id="capKick"></small><div id="capTxt"></div></div>
+
+<!-- help / glossary modal -->
+<div id="help" class="modal"><div class="card">
+  <button class="btn" style="float:right" onclick="document.getElementById('help').style.display='none'">Close</button>
+  <h2>False Horizon &mdash; guide &amp; glossary</h2>
+  <p style="color:var(--dim);margin:0 0 6px">A simulated anti-drone study for CCY4301. A hostile drone tries to film a facility and send the footage to its control centre; four cyber effects try to stop it. Everything is replayed from the Python model &mdash; no real drones, radios or signals.</p>
+  <h4>What each panel shows</h4>
+  <ul>
+    <li><b>Left &mdash; CPS architecture:</b> the drone as sensors &#8594; controller &#8594; actuators, plus its datalink. The red block is where the active attack hits.</li>
+    <li><b>Left &mdash; decision workflow:</b> the anti-drone system's steps (anomaly &#8594; threat &#8594; safety check &#8594; effect &#8594; outcome), lit from the event log.</li>
+    <li><b>Top strip &mdash; attack chain:</b> the lecture cause-and-effect (attack &#8594; manipulated data &#8594; controller &#8594; actuator/payload &#8594; mission effect).</li>
+    <li><b>Right &mdash; recording mission:</b> seconds of real footage filmed, and seconds exfiltrated to the control centre over the datalink.</li>
+    <li><b>Right &mdash; e(k):</b> gap between where the drone thinks it is and where it truly is. Evidence of trouble, not proof of an attack.</li>
+    <li><b>Right &mdash; C2 link:</b> time since the drone last heard its operator; drives the link-loss failsafe.</li>
+  </ul>
+  <div class="two">
+    <div><h4>Control limits (when the system acts)</h4><ul>
+      <li>800 m warning zone: start tracking</li>
+      <li>threat rule: closing speed + predicted closest approach</li>
+      <li>drone's own filter gate and failsafe timer</li></ul></div>
+    <div><h4>Safety limits (must never happen)</h4><ul>
+      <li>no flight into the residential area</li>
+      <li>no low flight outside an approved landing site</li>
+      <li>no sudden position jump from a filter reset</li></ul></div>
+  </div>
+  <h4>Defence layers: prevent &#8594; detect &#8594; respond &#8594; recover</h4>
+  <ul>
+    <li><b>Prevent:</b> command authentication (MAC), anti-replay (sequence + time)</li>
+    <li><b>Detect:</b> e(k) consistency monitor, the threat rule</li>
+    <li><b>Respond:</b> one pre-approved effect, only after the safety check</li>
+    <li><b>Recover:</b> stop the effect and keep watching the drone</li>
+  </ul>
+  <h4>Glossary</h4>
+  <div class="gl">
+    <b>CPS</b><span>Cyber-physical system: computing + network + a physical process in a feedback loop.</span>
+    <b>GNSS</b><span>Satellite positioning (GPS and similar) the drone uses to know where it is.</span>
+    <b>IMU</b><span>Inertial sensors (accelerometer/gyro) used to estimate motion between GNSS fixes.</span>
+    <b>e(k)</b><span>Distance between the drone's reported and true position at step k.</span>
+    <b>C2 / datalink</b><span>Command-and-control radio link: commands up, telemetry and video down.</span>
+    <b>Exfiltration</b><span>Sending the recorded footage off the drone to the control centre.</span>
+    <b>RTL</b><span>Return-to-launch: the failsafe when the link is lost.</span>
+    <b>MAC</b><span>Message authentication code: proves a command is genuine.</span>
+    <b>Replay</b><span>Re-sending an old, genuine, signed message.</span>
+    <b>DoS</b><span>Denial of service: blocking the messages so they do not arrive.</span>
+    <b>CIA</b><span>Confidentiality, Integrity, Availability (+ Authenticity) &mdash; the security properties.</span>
+    <b>False positive</b><span>A harmless drone flagged as a threat. False negative: a real threat missed.</span>
+  </div>
+</div></div>
+
+<!-- architecture modal -->
+<div id="archPanel" class="modal"><div class="card">
+  <button class="btn" style="float:right" onclick="document.getElementById('archPanel').style.display='none'">Close</button>
+  <h2>The drone as a Cyber-Physical System &mdash; and where each attack hits</h2>
+  <p style="color:var(--dim);margin:0 0 10px">The mission: the camera films the facility, the footage travels over the datalink to the control centre, while GNSS and IMU feed the navigation filter that steers the motors. Each attack targets one block.</p>
+  <div id="archBig"></div>
+  <div id="archLegend"></div>
+</div></div>
+
+<!-- intro card for Live Ops -->
+<div id="intro" class="modal"><div class="card">
+  <div class="kicker">LIVE OPERATION · SIMULATED</div>
+  <h1>Unidentified drone inbound to a national energy facility</h1>
+  <p>You are the anti-drone operator. The radar is tracking a drone that has no flight permission. Its mission is to film the facility and stream the footage back to its control centre. When the system confirms it is a threat, you choose which simulated cyber effect to use, then watch how the drone and its camera react.</p>
+  <button class="btn on" id="introGo">Start operation</button>
+</div></div>
+
+<!-- engage card -->
+<div id="engage" class="modal"><div class="card">
+  <div class="kicker">THREAT IDENTIFIED · AUTHORISATION AND SAFETY CHECK PASSED</div>
+  <h1>Choose your response</h1>
+  <p id="engageTxt"></p>
+  <div class="opts" id="opts"></div>
+</div></div>
+
+<!-- outcome stamp -->
+<div id="stamp" class="modal"><div class="card">
+  <div class="kicker" style="text-align:center;color:var(--dim)">Simulated mission outcome</div>
+  <h1 id="stTitle"></h1><p id="stSub" style="text-align:center;margin:0 auto"></p>
+  <div class="grid" id="stGrid"></div>
+  <div id="stLim">
+    <div class="box"><h4 style="color:var(--amber)">Safety concerns for this response</h4><ul id="stRisk"></ul></div>
+    <div class="box"><h4 style="color:var(--cyan)">Limits of this response</h4><ul id="stLimit"></ul></div>
+  </div>
+  <div style="text-align:center"><button class="btn" id="stClose">Close</button> <button class="btn" id="stAgain">Try another response</button> <button class="btn on" id="stWall">Compare all</button></div>
+</div></div>
+
+<div id="wall">
+  <button class="btn" id="wallClose" style="float:right">Close</button>
+  <h2>Results: all responses side by side</h2>
+  <p style="color:var(--dim)">Monte-Carlo summary from results/summary.csv (50 trials, same seeds in every scenario). The 3D replay shows one representative trial. Click a card to watch it.</p>
+  <div id="wallGrid"></div>
+  <div class="limBox"><h4 style="color:var(--cyan)">Model limitations (report section 9.4)</h4><ul id="wallLim"></ul></div>
+  <div class="limBox"><h4 style="color:var(--amber)">Safety and legal boundaries (report section 10)</h4><ul id="wallSafe"></ul></div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="replay_data.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   1. DATA
+   frame = [t, x, y, est_x, est_y, alt, mode, effect_active, e_k, telem_age]
+   Sim: x = East, y = North (m), asset at (0,0).   3D: X = East, Y = up, Z = -North
+   ===================================================================== */
+const R = window.REPLAY, W = R.world;
+const IDX = n => R.scenarios.findIndex(s => s.name === n);
+const BASE = R.scenarios[IDX("BASELINE")];
+const FRAME_DT = 0.2;
+const V3 = (x, y, alt = 0) => new THREE.Vector3(x, alt, -y);
+const COL = { cyan:0x41d9ff, red:0xff4d5e, amber:0xffb23e, green:0x38e3a1, violet:0xa98bff, white:0xffffff };
+const ENGAGE_T = (BASE.log.find(l => /^THREAT_IDENTIFIED/.test(l.event)) || { t:91 }).t;
+const MODE_COLOR = { MISSION:"var(--red)", RTL:"var(--amber)", LAND:"var(--green)", LANDED:"var(--green)" };
+
+/* Plain-language text used by the Briefing tour and the engage menu */
+const PCT = (n, k = "mission_disruption_rate") => { const m = R.summary.find(x => x.scenario === n); return m ? Math.round(100 * m[k]) + "%" : "n/a"; };
+const STORY = {
+  BASELINE:["No action",`The system only watches. The drone flies its planned route, hovers over the facility and completes its mission (${PCT("BASELINE","mission_completion_rate")} of trials). This is the reference run.`],
+  GNSS_SPOOF:["GNSS spoof, slow drift",`The drone's position fix is shifted a little every second, too slowly for its filter to reject, so it hovers over the wrong spot. Disrupted ${PCT("GNSS_SPOOF")} of missions; drones with a GNSS-vs-inertial consistency monitor usually noticed it.`],
+  GNSS_SPOOF_ABRUPT:["GNSS spoof, sudden jump",`The same 450 m offset is applied at once. The drone's filter resets and it jumps, which is flagged as unsafe. Disrupted ${PCT("GNSS_SPOOF_ABRUPT")} of missions.`],
+  COMM_DOS:["Link denial, full",`Messages between the operator and the drone are dropped in bursts. If no heartbeat arrives within the failsafe timeout, the drone returns home. Disrupted ${PCT("COMM_DOS")} of missions; short timeouts were the most vulnerable.`],
+  COMM_DOS_PARTIAL:["Link denial, partial",`About 60 percent of messages are lost. Usually enough gets through to keep the link alive. Disrupted only ${PCT("COMM_DOS_PARTIAL")} of missions.`],
+  COMM_DOS_NOFS:["Link denial vs. no failsafe",`The operator turned the failsafe off, so most drones keep flying without a link. Disrupted ${PCT("COMM_DOS_NOFS")}: only drones that kept a secondary failsafe, which then landed where they were.`],
+  REPLAY:["Command replay",`An old, genuine 'go to waypoint 0' command is recorded and sent again. Its signature is valid and the drone has no freshness check. Disrupted ${PCT("REPLAY")} of missions; operators who noticed and corrected the waypoint often recovered.`],
+  REPLAY_PROTECTED:["Replay vs. anti-replay",`The same replay against a drone that checks sequence numbers and timestamps. Replays are rejected. Disrupted only ${PCT("REPLAY_PROTECTED")}, on drones whose check had an implementation gap.`],
+  UNAUTH_CMD:["Forged land command",`A forged 'land at the safe zone' command is sent. The drone accepts any well-formed command and heads to the approved landing site. Disrupted ${PCT("UNAUTH_CMD")} of missions.`],
+  UNAUTH_CMD_AUTH:["Forged command vs. authentication",`The same forged command against a drone that checks message signatures. It is rejected. Disrupted only ${PCT("UNAUTH_CMD_AUTH")}, on drones whose land-command path skipped the check.`],
+};
+const META = {
+  BASELINE:{cia:"\u2014",sub:null,subName:"none (observe only)"},
+  GNSS_SPOOF:{cia:"Integrity",sub:"gnss",subName:"GNSS sensor \u2192 navigation filter"},
+  GNSS_SPOOF_ABRUPT:{cia:"Integrity",sub:"gnss",subName:"GNSS sensor \u2192 navigation filter"},
+  COMM_DOS:{cia:"Availability",sub:"radio",subName:"command & video datalink"},
+  COMM_DOS_PARTIAL:{cia:"Availability",sub:"radio",subName:"command & video datalink"},
+  COMM_DOS_NOFS:{cia:"Availability",sub:"radio",subName:"command & video datalink"},
+  REPLAY:{cia:"Freshness / Integrity",sub:"radio",subName:"command uplink (no freshness check)"},
+  REPLAY_PROTECTED:{cia:"Freshness / Integrity",sub:"radio",subName:"command uplink"},
+  UNAUTH_CMD:{cia:"Authenticity",sub:"radio",subName:"command uplink (no authentication)"},
+  UNAUTH_CMD_AUTH:{cia:"Authenticity",sub:"radio",subName:"command uplink"},
+};
+const CIA_COLOR = {Integrity:"#a98bff","Freshness / Integrity":"#a98bff",Availability:"#ffb23e",Authenticity:"#41d9ff","\u2014":"#9fb0cc"};
+const ROLE = {BASELINE:"Baseline",GNSS_SPOOF:"Main attack S1",GNSS_SPOOF_ABRUPT:"S1 variant",COMM_DOS:"Main attack S2",COMM_DOS_PARTIAL:"S2 variant",COMM_DOS_NOFS:"S2 variant",REPLAY:"Main attack S3",REPLAY_PROTECTED:"S3 defended",UNAUTH_CMD:"Main attack S4",UNAUTH_CMD_AUTH:"S4 defended"};
+const roleColor = n => ROLE[n].startsWith("Main") ? "#41d9ff" : ROLE[n] === "Baseline" ? "#9fb0cc" : "#ffb23e";
+// CPS architecture block diagram; `hit` = the subsystem id the active attack targets
+function buildArch(hit, big) {
+  const B = {
+    cc:{x:6,y:8,w:78,h:26,t:"Control centre"},
+    radio:{x:110,y:8,w:92,h:26,t:"Datalink radio"},
+    cam:{x:6,y:70,w:70,h:24,t:"Camera"},
+    gnss:{x:6,y:102,w:70,h:24,t:"GNSS"},
+    imu:{x:6,y:134,w:70,h:24,t:"IMU"},
+    nav:{x:100,y:102,w:72,h:24,t:"Nav filter"},
+    ctrl:{x:188,y:102,w:72,h:24,t:"Flight ctrl"},
+    motor:{x:272,y:102,w:42,h:24,t:"Motors"},
+  };
+  const fs = big ? 10 : 8.5;
+  const blk = (k) => { const b=B[k], h=(k===hit||(hit==="radio"&&k==="radio")); 
+    return `<rect class="archblk${h?' hit':''}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="5"/>`+
+      `<text class="atx${h?' hit':''}" x="${b.x+b.w/2}" y="${b.y+b.h/2+fs*0.35}" font-size="${fs}" text-anchor="middle">${b.t}</text>`; };
+  const cx=(k,s)=>B[k].x+(s==='r'?B[k].w:s==='l'?0:B[k].w/2), cy=(k,s)=>B[k].y+(s==='b'?B[k].h:s==='t'?0:B[k].h/2);
+  const arr=(x1,y1,x2,y2,cls='')=>`<line class="aar ${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  const svg = `<svg viewBox="0 0 320 170" xmlns="http://www.w3.org/2000/svg">`+
+    `<defs><marker id="ah" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#6f7f9c"/></marker></defs>`+
+    // comms line
+    arr(cx('cc','r'),cy('cc'),cx('radio','l'),cy('radio'))+
+    // commands down from radio to flight controller (amber)
+    `<path class="aar cmd" d="M${cx('radio')},${cy('radio','b')} L${cx('radio')},92 L${cx('ctrl')},92 L${cx('ctrl')},${cy('ctrl','t')}" marker-end="url(#ah)"/>`+
+    // video up from camera to radio (green)
+    `<path class="aar vid" d="M${cx('cam','r')},${cy('cam')} L92,${cy('cam')} L92,${cy('radio','b')+6} L${cx('radio')-20},${cy('radio','b')+6} L${cx('radio')-20},${cy('radio','b')}" marker-end="url(#ah)"/>`+
+    arr(cx('gnss','r'),cy('gnss'),cx('nav','l'),cy('nav'),'')+
+    `<path class="aar" d="M${cx('imu','r')},${cy('imu')} L92,${cy('imu')} L92,${cy('nav')+4} L${cx('nav','l')},${cy('nav')+4}" marker-end="url(#ah)"/>`+
+    arr(cx('nav','r'),cy('nav'),cx('ctrl','l'),cy('ctrl'))+
+    arr(cx('ctrl','r'),cy('ctrl'),cx('motor','l'),cy('motor'))+
+    Object.keys(B).map(blk).join("")+
+    (hit?`<text x="${B[hit].x+B[hit].w/2}" y="${B[hit].y-4}" font-size="${fs}" text-anchor="middle" fill="#ff4d5e" font-weight="700">\u25BC ATTACK</text>`:"")+
+    `</svg>`;
+  return svg;
+}
+
+/* =====================================================================
+   2. RENDERER, CAMERA, DAYLIGHT
+   ===================================================================== */
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.13;   // a touch brighter
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById("scene").appendChild(renderer.domElement);
+// cinematic overlays (sit above the canvas, below the UI panels): soft vignette + a danger mood layer
+{ const scn = document.getElementById("scene");
+  const vg = document.createElement("div"); vg.id = "vignette"; scn.appendChild(vg);
+  const dg = document.createElement("div"); dg.id = "danger"; scn.appendChild(dg); }
+const scene = new THREE.Scene();
+const HORIZON = new THREE.Color(0xcfe2f3);                 // cool clear-sky haze
+scene.fog = new THREE.Fog(HORIZON, 1500, 7500);
+const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 1, 30000);
+const camB = new THREE.PerspectiveCamera(48, innerWidth / 2 / innerHeight, 1, 30000); // second camera for Duel view
+addEventListener("resize", () => { renderer.setSize(innerWidth, innerHeight); });
+
+const SUN_DIR = new THREE.Vector3(-0.55, 0.62, 0.55).normalize();
+const hemi = new THREE.HemisphereLight(0xbfdcff, 0x556b3a, 0.82); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dc, 1.6);
+sun.position.copy(SUN_DIR).multiplyScalar(2500); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left:-1300, right:1300, top:1300, bottom:-1300, near:100, far:6000 });
+sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004;
+scene.add(sun, sun.target);
+
+/* Sky dome: a simple shader that blends horizon to deep blue and adds a sun glow */
+const sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 32, 16), new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{ sunDir:{ value:SUN_DIR }, top:{ value:new THREE.Color(0x2f6fbf) }, hor:{ value:HORIZON } },
+  vertexShader:"varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+  fragmentShader:`uniform vec3 sunDir, top, hor; varying vec3 vP;
+    void main(){ float h = max(vP.y, 0.); vec3 c = mix(hor, top, pow(h, .45));
+      float s = max(dot(vP, sunDir), 0.); c += vec3(1.,.9,.7) * (pow(s, 900.) * 3. + pow(s, 12.) * .25);
+      gl_FragColor = vec4(c, 1.); }`
+}));
+scene.add(sky);
+
+/* Clouds: soft canvas puffs on sprites, drifting slowly */
+function cloudTexture(seed) {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 128; const g = c.getContext("2d");
+  let s = seed; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < 26; i++) {
+    const x = 40 + r() * 176, y = 50 + r() * 40, rad = 18 + r() * 34;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, "rgba(255,255,255,.85)"); gr.addColorStop(.6, "rgba(245,248,252,.45)"); gr.addColorStop(1, "rgba(235,240,248,0)");
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+}
+const clouds = [];
+{
+  const texs = [1, 2, 3, 4, 5].map(cloudTexture);
+  let s = 11; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < 55; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:texs[i % 5], transparent:true, depthWrite:false, opacity:.92 }));
+    const ang = r() * Math.PI * 2, d = 900 + r() * 6500, w = 700 + r() * 1300;
+    sp.position.set(Math.cos(ang) * d, 650 + r() * 700, Math.sin(ang) * d); sp.scale.set(w, w * .5, 1);
+    scene.add(sp); clouds.push(sp);
+  }
+}
+
+/* small helpers */
+const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color:c, roughness:.8, metalness:.05, ...o });
+const basic = (c, op = .5) => new THREE.MeshBasicMaterial({ color:c, transparent:true, opacity:op, depthWrite:false, side:THREE.DoubleSide });
+function put(mesh, x, y, alt = 0, shadow = true) { mesh.position.copy(V3(x, y, alt)); mesh.castShadow = shadow; mesh.receiveShadow = true; scene.add(mesh); return mesh; }
+function ring(r, c, op, w, alt = .6) { const m = new THREE.Mesh(new THREE.RingGeometry(r - w, r + w, 160), basic(c, op)); m.rotation.x = -Math.PI / 2; m.position.y = alt; scene.add(m); return m; }
+function line(points, c, op = 1, dashed = false) {
+  const g = new THREE.BufferGeometry().setFromPoints(points);
+  const m = dashed ? new THREE.LineDashedMaterial({ color:c, dashSize:16, gapSize:10, transparent:true, opacity:op })
+                   : new THREE.LineBasicMaterial({ color:c, transparent:true, opacity:op });
+  const l = new THREE.Line(g, m); if (dashed) l.computeLineDistances(); return l;
+}
+let seedW = 7; const rnd = () => (seedW = (seedW * 9301 + 49297) % 233280) / 233280;
+
+/* =====================================================================
+   3. TERRAIN  (painted farmland, roads, concrete; trees; houses)
+   ===================================================================== */
+const MAP = 8000, TEX = 2048;
+const toC = (x, y) => [(x + MAP / 2) / MAP * TEX, (MAP / 2 - y) / MAP * TEX];
+const [rx0, rx1, ry0, ry1] = W.residential, SL = W.safe_landing;
+const ROADS = [ [[-4000, -950], [4000, -950]], [[0, -950], [0, -150]], [[1500, -4000], [1500, 4000]], [[675, -950], [675, -350]],
+                [[-4000, 1300], [4000, 1300]], [[-650, 1300], [-650, 760]] ];
+{
+  const c = document.createElement("canvas"); c.width = c.height = TEX; const g = c.getContext("2d");
+  g.fillStyle = "#6d8a4a"; g.fillRect(0, 0, TEX, TEX);
+  const fields = ["#7a9550", "#8ea35b", "#a4a066", "#6a8746", "#b5a874", "#5f7f42", "#94ab62"];
+  for (let i = 0; i < 520; i++) {                                     // patchwork fields with plough furrows
+    g.save(); g.translate(rnd() * TEX, rnd() * TEX); g.rotate((rnd() - .5) * .25);
+    const fw = 30 + rnd() * 110, fh = 25 + rnd() * 80;
+    g.fillStyle = fields[(rnd() * fields.length) | 0]; g.globalAlpha = .9; g.fillRect(0, 0, fw, fh);
+    g.globalAlpha = .12; g.strokeStyle = rnd() > .5 ? "#3c5226" : "#c7b98a"; g.lineWidth = .8;   // furrows
+    for (let fy = 3; fy < fh; fy += 3.5) { g.beginPath(); g.moveTo(0, fy); g.lineTo(fw, fy); g.stroke(); }
+    g.restore();
+  }
+  for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${rnd() > .5 ? "40,60,25" : "200,200,150"},.08)`; g.fillRect(rnd() * TEX, rnd() * TEX, 2, 2); }
+  // residential lots
+  let [a, b] = toC(rx0, ry1), [cx, d] = toC(rx1, ry0); g.fillStyle = "#9b9a8a"; g.fillRect(a, b, cx - a, d - b);
+  // facility concrete pad
+  let [fx, fy] = toC(0, 0); g.fillStyle = "#a9aaa4"; g.beginPath(); g.arc(fx, fy, 145 / MAP * TEX, 0, 7); g.fill();
+  // safe landing field (mown grass)
+  [fx, fy] = toC(SL[0], SL[1]); g.fillStyle = "#9cc26a"; g.beginPath(); g.arc(fx, fy, 110 / MAP * TEX, 0, 7); g.fill();
+  // roads
+  g.lineCap = "round";
+  ROADS.forEach(([p, q]) => { const A = toC(...p), B = toC(...q);
+    g.strokeStyle = "#3e4146"; g.lineWidth = 4.2; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
+    g.strokeStyle = "rgba(255,230,150,.6)"; g.lineWidth = .6; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke(); g.setLineDash([]); });
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP, MAP), std(0xffffff, { map:tex, roughness:1 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const far = new THREE.Mesh(new THREE.CircleGeometry(16000, 48), std(0x6a8549, { roughness:1 }));  // land beyond the map
+  far.rotation.x = -Math.PI / 2; far.position.y = -2; scene.add(far);
+}
+// rolling hills on the horizon, for depth (wide, low ellipsoids half-sunk below ground)
+{
+  const hillMat = std(0x61794a, { roughness:1 });
+  for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2 + (rnd() - .5) * .12, d = 5000 + rnd() * 2600;
+    const w = 650 + rnd() * 1000, h = 140 + rnd() * 300;
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), hillMat);
+    hill.position.set(Math.cos(a) * d, -60, Math.sin(a) * d); hill.scale.set(w, h, w * (.7 + rnd() * .5)); scene.add(hill);
+  }
+}
+// distant wind farm: slow-spinning turbines (energy theme + motion on the skyline)
+const turbines = [];
+function windTurbine(x, y, s = 1) {
+  const g = new THREE.Group();
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(3 * s, 5 * s, 120 * s, 12), std(0xeef1f4)); tower.position.set(0, 60 * s, 0); g.add(tower);
+  const nac = new THREE.Mesh(new THREE.BoxGeometry(14 * s, 8 * s, 8 * s), std(0xe8ecef)); nac.position.set(0, 120 * s, 0); g.add(nac);
+  const hub = new THREE.Group(); hub.position.set(0, 120 * s, 6 * s);
+  for (let b = 0; b < 3; b++) { const bg = new THREE.Group(); const bl = new THREE.Mesh(new THREE.BoxGeometry(2.2 * s, 48 * s, 1 * s), std(0xf4f6f8)); bl.position.y = 24 * s; bg.add(bl); bg.rotation.z = b * Math.PI * 2 / 3; hub.add(bg); }
+  g.add(hub); g.traverse(o => o.castShadow = true); g.position.copy(V3(x, y)); scene.add(g); turbines.push(hub); return g;
+}
+for (let i = 0; i < 7; i++) windTurbine(1500 + (i % 4) * 300, 1450 + ((i / 4) | 0) * 360 + (i % 2) * 140, 1);
+// cooling pond inside the facility (deep glossy water with a sun glint, on open ground)
+{
+  const edge = new THREE.Mesh(new THREE.PlaneGeometry(92, 64), std(0x6f7a74));   // concrete lip
+  edge.rotation.x = -Math.PI / 2; edge.position.copy(V3(-100, -82, .25)); edge.receiveShadow = true; scene.add(edge);
+  const pond = new THREE.Mesh(new THREE.PlaneGeometry(84, 56), new THREE.MeshStandardMaterial({ color:0x123a52, roughness:.07, metalness:.1 }));
+  pond.rotation.x = -Math.PI / 2; pond.position.copy(V3(-100, -82, .5)); pond.receiveShadow = true; scene.add(pond);
+}
+function nearRoad(x, y) { return ROADS.some(([p, q]) => { const dx = q[0] - p[0], dy = q[1] - p[1], L = dx * dx + dy * dy;
+  const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / L)); return Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy) < 30; }); }
+
+/* Trees: one InstancedMesh for crowns, one for trunks (fast even with 1400 trees) */
+{
+  const N = 1400, crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), std(0x3f6b2c), N);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.18, .25, 1, 6), std(0x5a4330), N);
+  crown.castShadow = true; const m = new THREE.Matrix4(); let k = 0;
+  while (k < N) {
+    const x = (rnd() - .5) * 7000, y = (rnd() - .5) * 7000, rr = Math.hypot(x, y);
+    if (rr < 230 || nearRoad(x, y) || (x > rx0 - 30 && x < rx1 + 30 && y > ry0 - 30 && y < ry1 + 30) || Math.hypot(x - SL[0], y - SL[1]) < 140) continue;
+    const tall = rnd() < .22, h = (tall ? 14 : 8) + rnd() * 10, cr = (tall ? 3.5 : 4.5) + rnd() * 4.5;
+    m.compose(V3(x, y, h), new THREE.Quaternion(), new THREE.Vector3(cr, cr * (tall ? 1.7 : 1.15), cr)); crown.setMatrixAt(k, m);
+    m.compose(V3(x, y, h / 2), new THREE.Quaternion(), new THREE.Vector3(3, h, 3)); trunk.setMatrixAt(k, m);
+    const c = new THREE.Color().setHSL(.25 + rnd() * .07, .45, .22 + rnd() * .1); crown.setColorAt(k, c); k++;
+  }
+  scene.add(crown, trunk);
+}
+/* Conifers: a second instanced set with a cone crown, mixed into the land for variety */
+{
+  const N = 380, cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), std(0x2f5a30), N);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .3, 1, 6), std(0x4a3a2a), N);
+  cone.castShadow = true; const m = new THREE.Matrix4(); let k = 0;
+  while (k < N) {
+    const x = (rnd() - .5) * 7000, y = (rnd() - .5) * 7000, rr = Math.hypot(x, y);
+    if (rr < 240 || nearRoad(x, y) || (x > rx0 - 30 && x < rx1 + 30 && y > ry0 - 30 && y < ry1 + 30) || Math.hypot(x - SL[0], y - SL[1]) < 140) continue;
+    const h = 16 + rnd() * 16, cr = 3.5 + rnd() * 2.5;
+    m.compose(V3(x, y, h / 2 + 2), new THREE.Quaternion(), new THREE.Vector3(cr, h, cr)); cone.setMatrixAt(k, m);
+    m.compose(V3(x, y, 1.5), new THREE.Quaternion(), new THREE.Vector3(3, 3, 3)); trunk.setMatrixAt(k, m);
+    const c = new THREE.Color().setHSL(.33 + rnd() * .04, .4, .17 + rnd() * .07); cone.setColorAt(k, c); k++;
+  }
+  scene.add(cone, trunk);
+}
+
+/* Houses with pitched roofs + window facades in the residential block.
+   One shared facade texture (white base so material.color tints it to the wall colour; dark
+   windows baked in) plus a matching glow map so the windows light up at night. */
+const houseMats = [];
+{
+  const FW = 128, FH = 128;
+  const facC = document.createElement("canvas"); facC.width = FW; facC.height = FH;
+  const glowC = document.createElement("canvas"); glowC.width = FW; glowC.height = FH;
+  { const g = facC.getContext("2d"), gg = glowC.getContext("2d");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, FW, FH);     // white = tintable wall
+    gg.fillStyle = "#000000"; gg.fillRect(0, 0, FW, FH);   // black = no glow by day
+    for (let r = 0; r < 2; r++) for (let cI = 0; cI < 3; cI++) {
+      const wx = 16 + cI * 37, wy = 16 + r * 50, ww = 22, wh = 30;
+      g.fillStyle = "#28384a"; g.fillRect(wx, wy, ww, wh);                 // dark glass
+      g.fillStyle = "#f3ede0"; g.fillRect(wx - 3, wy - 3, ww + 6, 4);      // lintel
+      g.fillStyle = "#f3ede0"; g.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);   // mullion
+      gg.fillStyle = "#ffcf8a"; gg.fillRect(wx, wy, ww, wh);              // lit at night
+    }
+    g.fillStyle = "#5a4433"; g.fillRect(54, 94, 20, 34);                   // front door
+  }
+  const facadeTex = new THREE.CanvasTexture(facC); facadeTex.encoding = THREE.sRGBEncoding; facadeTex.anisotropy = 4;
+  const glowTex = new THREE.CanvasTexture(glowC);
+  const roofCols = [0xa8553a, 0x8c4a35, 0x6b6f78, 0xb36a42], wallCols = [0xe8dfcc, 0xd9cfb8, 0xf0ebe0, 0xcfc6b0];
+  for (let x = rx0 + 45; x < rx1 - 30; x += 62) for (let y = ry0 + 45; y < ry1 - 30; y += 58) {
+    if (nearRoad(x, y) || rnd() < .12) continue;
+    const w = 18 + rnd() * 10, dpt = 14 + rnd() * 6, h = 7 + rnd() * (rnd() < .2 ? 18 : 5), jx = (rnd() - .5) * 12, jy = (rnd() - .5) * 12;
+    const wm = std(wallCols[(rnd() * 4) | 0], { map:facadeTex, emissiveMap:glowTex, emissive:0x000000 });
+    houseMats.push(wm); put(new THREE.Mesh(new THREE.BoxGeometry(w, h, dpt), wm), x + jx, y + jy, h / 2);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, dpt) / 2 * 1.02, 6, 4), std(roofCols[(rnd() * 4) | 0]));
+    roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.hypot(w, dpt) * 1.41, 1, dpt / Math.hypot(w, dpt) * 1.41);
+    put(roof, x + jx, y + jy, h + 3);
+    if (rnd() < .4) put(new THREE.Mesh(new THREE.BoxGeometry(2.4, 5, 2.4), std(0x6b6f78)), x + jx + w * .28, y + jy + dpt * .22, h + 4, false);  // chimney
+  }
+}
+
+/* =====================================================================
+   4. THE PROTECTED SITE  (fictional national energy facility)
+   ===================================================================== */
+const concrete = std(0xd6d3cb), steel = std(0xc9ced6, { metalness:.6, roughness:.35 });
+// cooling towers (hyperboloid shape made with a lathe)
+const towerProfile = []; for (let i = 0; i <= 20; i++) { const h = i / 20; towerProfile.push(new THREE.Vector2(15 + 9 * Math.pow(h - .7, 2) * 3.2, h * 62)); }
+const towerGeo = new THREE.LatheGeometry(towerProfile, 40);
+const towers = [[-70, 45], [-75, -25]].map(([x, y]) => { const t = put(new THREE.Mesh(towerGeo, std(0xdcd8cf, { side:THREE.DoubleSide })), x, y, 0); return V3(x, y, 62); });
+// steam rising from the towers
+const steamTex = cloudTexture(99), steam = [];
+for (let i = 0; i < 18; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:steamTex, transparent:true, depthWrite:false, opacity:.5 }));
+  sp.userData = { tower:towers[i % 2], phase:i / 18 }; scene.add(sp); steam.push(sp); }
+// industrial facade texture: grey base (tinted by material.color) + window bands, with a night-glow map
+const facMats = [];
+const indTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 128, 128);
+  for (let r = 0; r < 3; r++) for (let cI = 0; cI < 6; cI++) { g.fillStyle = "#33465a"; g.fillRect(9 + cI * 20, 20 + r * 34, 14, 17); }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; })();
+const indGlow = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  g.fillStyle = "#000000"; g.fillRect(0, 0, 128, 128);
+  for (let r = 0; r < 3; r++) for (let cI = 0; cI < 6; cI++) { g.fillStyle = "#bfe0ff"; g.fillRect(9 + cI * 20, 20 + r * 34, 14, 17); }
+  return new THREE.CanvasTexture(c); })();
+const facade = (col) => { const side = std(col, { map:indTex, emissiveMap:indGlow, emissive:0x000000 }); facMats.push(side);
+  const cap = std(col); return [side, side, cap, cap, side, side]; };   // windows on walls only, plain roof/floor
+// reactor / turbine hall with glass band
+put(new THREE.Mesh(new THREE.BoxGeometry(60, 22, 34), facade(0xd6d3cb)), 35, 45, 11);
+put(new THREE.Mesh(new THREE.BoxGeometry(60.4, 4, 34.4), std(0x355a78, { metalness:.8, roughness:.15 })), 35, 45, 15, false);
+// tall chimney stack with a drifting smoke plume
+put(new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 46, 10), std(0xcdd1d6, { metalness:.4 })), 55, 52, 23);
+put(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 3, 10), std(0xb04a3a)), 55, 52, 45, false);   // painted band
+const smoke = [];
+for (let i = 0; i < 8; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:steamTex, color:0xdfe3e8, transparent:true, depthWrite:false, opacity:.4 }));
+  sp.userData = { base:V3(55, 52, 47), phase:i / 8 }; scene.add(sp); smoke.push(sp); }
+// control building
+put(new THREE.Mesh(new THREE.BoxGeometry(28, 12, 20), facade(0xeeeae2)), -10, 80, 6);
+put(new THREE.Mesh(new THREE.BoxGeometry(28.3, 2.5, 20.3), std(0x2e4a63, { metalness:.8, roughness:.15 })), -10, 80, 8, false);
+// fuel tanks
+[[20, -40], [48, -45], [25, -72], [53, -75]].forEach(([x, y]) => {
+  put(new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 16, 36), steel), x, y, 8);
+  put(new THREE.Mesh(new THREE.SphereGeometry(13, 24, 8, 0, Math.PI * 2, 0, Math.PI / 6), steel), x, y, 12.5);
+});
+// transformer yard
+for (let i = 0; i < 6; i++) put(new THREE.Mesh(new THREE.BoxGeometry(6, 7, 5), std(0x7d8a7a, { metalness:.4 })), 85 + (i % 3) * 11, -10 - ((i / 3) | 0) * 12, 3.5);
+// parked vehicles (cars + a truck) for scale and life
+function car(x, y, col, rot = 0, truck = false) {
+  const g = new THREE.Group(); const L = truck ? 11 : 6.4, Wd = truck ? 3.4 : 2.8;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(L, 1.9, Wd), std(col, { metalness:.5, roughness:.4 })); body.position.y = 1.2; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(truck ? 3.4 : 3.2, 1.7, Wd * .92), std(truck ? 0x3a3f46 : col, { metalness:.4, roughness:.35 }));
+  cab.position.set(truck ? -L / 2 + 2.4 : -.2, 2.6, 0); g.add(cab);
+  const gl = new THREE.Mesh(new THREE.BoxGeometry(truck ? 3.0 : 2.7, 1.1, Wd * .8), std(0x1d2733, { metalness:.7, roughness:.1 }));
+  gl.position.copy(cab.position).setY(2.8); g.add(gl);
+  g.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
+  g.position.copy(V3(x, y, 0)); g.rotation.y = rot; scene.add(g); return g;
+}
+const carCols = [0xb7bcc2, 0x2f3c52, 0x8a2f32, 0xe8e4da, 0x394a3f, 0x6b7076];
+// car park by the control building
+let ci = 0; for (let r = 0; r < 2; r++) for (let cc = 0; cc < 5; cc++) car(-34 + cc * 7, 66 - r * 9, carCols[ci++ % carCols.length], Math.PI / 2);
+// a couple by the gate, and a truck on the access road
+car(26, -120, carCols[1], 0); car(34, -120, carCols[3], 0);
+car(8, -125, 0x40474f, Math.PI / 2, true);
+// roadside lamp posts along the access road (glow at night)
+const lampHeads = [];
+for (let i = 0; i < 6; i++) { const ly = -300 + i * 34;
+  put(new THREE.Mesh(new THREE.CylinderGeometry(.3, .4, 20, 6), std(0x4a4f56, { metalness:.5 })), 24, ly, 10, false);
+  const arm = put(new THREE.Mesh(new THREE.BoxGeometry(5, .4, .4), std(0x4a4f56)), 21.5, ly, 20, false);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, .8, 1.4), new THREE.MeshStandardMaterial({ color:0x2a2e33, emissive:0x000000 }));
+  head.position.copy(V3(19.5, ly, 19.6)); scene.add(head); lampHeads.push(head); }
+// people: simple low-poly figures (torso + head + legs), scaled up a little so they read from far
+const SHIRTS = [0x2f6fd6, 0xcf3a3a, 0xe8e4da, 0x3a7d4f, 0xf0b429, 0x6b7076, 0x8a2f6b];
+function person(x, y, col, rot = 0) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, 2.0, 8), std(col)); body.position.y = 1.9; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.55, 10, 8), std(0xd9a877)); head.position.y = 3.25; g.add(head);
+  [-.32, .32].forEach(dx => { const leg = new THREE.Mesh(new THREE.CylinderGeometry(.24, .22, 1.7, 6), std(0x2b2f36)); leg.position.set(dx, .85, 0); g.add(leg); });
+  g.traverse(o => { o.castShadow = true; });
+  g.position.copy(V3(x, y, 0)); g.rotation.y = rot; scene.add(g); return g;
+}
+let pri = 0; const pc = () => SHIRTS[pri++ % SHIRTS.length];
+// two guards at the gate, a small group by the car park, a few by the control building, scattered workers
+person(10, -140, 0x26303a, .4); person(18, -140, 0x26303a, -.4);
+for (let i = 0; i < 4; i++) person(-32 + i * 5, 58 + (i % 2) * 3, pc(), i);
+for (let i = 0; i < 3; i++) person(-6 + i * 4, 70, pc(), 2 + i);
+for (let i = 0; i < 6; i++) person(10 + i * 9, -95 + (i % 3) * 6, pc(), i * 1.2);
+person(60, 40, pc(), 1); person(40, 60, pc(), 3); person(70, -30, pc(), 2);
+// a few people who stroll back and forth (gentle life, no pathfinding)
+const walkers = [];
+for (let i = 0; i < 5; i++) { const g = person(-30 + i * 14, -110, pc(), 0);
+  walkers.push({ g, x:-30 + i * 14, y0:-110, span:16 + i * 4, ph:i * 1.3, sp:.0004 + i * .00008 }); }
+// moving cars on the access road and perimeter (driven in the render loop)
+const movers = [];
+{ const m1 = car(24, -300, 0x2f3c52, 0); movers.push({ g:m1, axis:"road" });
+  const m2 = car(-110, 60, 0xb7bcc2, Math.PI / 2); movers.push({ g:m2, axis:"perim" }); }
+// helipad
+const padC = document.createElement("canvas"); padC.width = padC.height = 128; { const g = padC.getContext("2d");
+  g.fillStyle = "#4a4d52"; g.fillRect(0, 0, 128, 128); g.strokeStyle = "#fff"; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke();
+  g.fillStyle = "#fff"; g.font = "bold 70px Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("H", 64, 68); }
+const pad = new THREE.Mesh(new THREE.CircleGeometry(14, 40), std(0xffffff, { map:new THREE.CanvasTexture(padC) }));
+pad.rotation.x = -Math.PI / 2; pad.position.copy(V3(-55, -85, .3)); pad.receiveShadow = true; scene.add(pad);
+// perimeter fence: posts + translucent mesh + top rail
+{
+  const FR = 140; const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, 4, .5), steel, 180); const m = new THREE.Matrix4();
+  for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2; m.setPosition(FR * Math.cos(a), 2, FR * Math.sin(a)); posts.setMatrixAt(i, m); }
+  scene.add(posts);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(FR, FR, 4, 180, 1, true), basic(0xbfc6cf, .28)); mesh.position.y = 2; scene.add(mesh);
+}
+// guard house + flagpole at the gate (south side, on the access road)
+put(new THREE.Mesh(new THREE.BoxGeometry(8, 4, 6), std(0xf2efe8)), 14, -146, 2);
+put(new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, 22, 8), steel), -14, -146, 11);
+const flag = put(new THREE.Mesh(new THREE.PlaneGeometry(9, 6, 8, 1), std(0xd8283a, { side:THREE.DoubleSide })), -9.5, -146, 19, false);
+// power lines leaving the site
+{
+  const pylon = (x, y) => { const g = new THREE.Group();
+    g.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(.8, 2.6, 34, 4), steel)));
+    g.children[0].position.y = 17; const arm = new THREE.Mesh(new THREE.BoxGeometry(20, .8, .8), steel); arm.position.y = 31; g.add(arm);
+    g.position.copy(V3(x, y)); g.traverse(o => o.castShadow = true); scene.add(g); return [V3(x, y, 31).add(new THREE.Vector3(-9, 0, 0)), V3(x, y, 31).add(new THREE.Vector3(9, 0, 0))]; };
+  let prev = null;
+  for (let i = 0; i < 10; i++) { const p = pylon(110 + i * 170, 90 + i * 150);
+    if (prev) for (let k = 0; k < 2; k++) { const mid = prev[k].clone().lerp(p[k], .5); mid.y -= 6;
+      scene.add(line(new THREE.QuadraticBezierCurve3(prev[k], mid, p[k]).getPoints(12), 0x2b2f36, .9)); }
+    prev = p; }
+}
+// anti-drone station: radome on a mast + rotating radar panel
+const STATION = V3(95, 75, 0);
+put(new THREE.Mesh(new THREE.CylinderGeometry(2, 3, 30, 10), steel), 95, 75, 15);
+put(new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), std(0xf5f5f2)), 95, 75, 33);
+const radarPanel = put(new THREE.Mesh(new THREE.BoxGeometry(12, 6, .8), std(0x8892a0, { metalness:.6 })), 95, 75, 44);
+const STATION_TOP = STATION.clone().setY(40);
+
+/* Restricted airspace: subtle red cylinder with glowing edges (like a map overlay in 3D) */
+const prot = new THREE.Mesh(new THREE.CylinderGeometry(W.protected_radius, W.protected_radius, 170, 96, 1, true), basic(COL.red, .07));
+prot.position.y = 85; scene.add(prot);
+ring(W.protected_radius, COL.red, .85, 1.6, 1); const protTop = ring(W.protected_radius, COL.red, .55, 1.2, 170);
+// warning zone and area-effect coverage drawn on the ground
+ring(W.warning_radius, COL.amber, .55, 3, 1.2);
+const areaRing = ring(W.area_effect_radius, COL.violet, .18, 2, 1.4);
+const dome = new THREE.Mesh(new THREE.SphereGeometry(W.area_effect_radius, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color:COL.violet, wireframe:true, transparent:true, opacity:0, depthWrite:false }));
+scene.add(dome);
+// approved landing zone marker
+ring(W.safe_landing_radius, COL.green, .85, 1.6, 1);
+
+/* =====================================================================
+   4b. NIGHT MODE  (stars, moon, floodlights, warning lights, lit windows)
+   ===================================================================== */
+const stars = (() => { const n = 2500, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const u = Math.random(), v = Math.random() * .95 + .05, th = u * Math.PI * 2, ph = Math.acos(v);
+    pos.set([Math.sin(ph) * Math.cos(th) * 18000, Math.cos(ph) * 18000, Math.sin(ph) * Math.sin(th) * 18000], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:2, sizeAttenuation:false, fog:false })); p.visible = false; scene.add(p); return p; })();
+const MOON_DIR = new THREE.Vector3(.5, .55, -.6).normalize();
+const moon = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), new THREE.MeshBasicMaterial({ color:0xf3f1e6, fog:false }));
+moon.position.copy(MOON_DIR).multiplyScalar(15000); moon.visible = false; scene.add(moon);
+// floodlights around the facility + red aircraft warning lights on tall structures
+const nightLights = [];
+[[0, 0, 70, 0xffd9a0, 1.3, 260], [35, 45, 40, 0xcfe6ff, .9, 140], [40, -55, 30, 0xffd29a, .9, 130], [-70, 10, 40, 0xffd9a0, .8, 150], [95, 75, 50, 0xbfe8ff, .6, 110]]
+  .forEach(([x, y, a, c, i, d]) => { const L = new THREE.PointLight(c, 0, d, 1.4); L.position.copy(V3(x, y, a)); L.userData.on = i; scene.add(L); nightLights.push(L); });
+const beacons = [V3(-70, 45, 64), V3(-75, -25, 64), V3(95, 75, 52), V3(55, 52, 41)].map(p => {
+  const b = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), new THREE.MeshBasicMaterial({ color:0xff2a2a })); b.position.copy(p); b.visible = false; scene.add(b); return b; });
+let night = false;
+const DUSK_DIR = new THREE.Vector3(-0.82, 0.2, 0.42).normalize();
+const DAY   = { top:0x2f6fbf, hor:0xcfe2f3, hemiI:.82, hemiSky:0xbfdcff, hemiGnd:0x556b3a, sunI:1.6, sunCol:0xfff1dc, exp:1.13, dir:SUN_DIR, glow:true, cloud:0xffffff, cloudOp:.92, steam:0xffffff };
+const DUSK  = { top:0x1b3566, hor:0xf4a94e, hemiI:.5, hemiSky:0xd8ae7e, hemiGnd:0x6a4a28, sunI:1.9, sunCol:0xff9636, exp:1.08, dir:DUSK_DIR, glow:true, cloud:0xffcf90, cloudOp:.9, steam:0xf2cf9e };
+const NIGHT = { top:0x02040b, hor:0x101a2c, hemiI:.05, hemiSky:0x5a74b0, hemiGnd:0x0b1208, sunI:.14, sunCol:0x7f97cc, exp:.95, dir:MOON_DIR, glow:false, cloud:0x39445c, cloudOp:.55, steam:0x8a93a6 };
+let envMode = "day";
+function setEnv(m) {
+  envMode = m; const M = m === "night" ? NIGHT : m === "dusk" ? DUSK : DAY; const isN = m === "night";
+  night = isN;
+  sky.material.uniforms.top.value.setHex(M.top); sky.material.uniforms.hor.value.setHex(M.hor); scene.fog.color.setHex(M.hor);
+  sky.material.uniforms.sunDir.value.copy(M.glow ? M.dir : new THREE.Vector3(0, -1, 0));
+  hemi.intensity = M.hemiI; hemi.color.setHex(M.hemiSky); hemi.groundColor.setHex(M.hemiGnd);
+  sun.intensity = M.sunI; sun.color.setHex(M.sunCol); sun.position.copy(M.dir).multiplyScalar(2500);
+  renderer.toneMappingExposure = M.exp;
+  stars.visible = moon.visible = isN; beacons.forEach(b => b.visible = isN);
+  nightLights.forEach(L => L.intensity = isN ? L.userData.on : 0);
+  houseMats.forEach((mm, i) => { mm.emissive.setHex(isN && i % 3 ? 0xffb35c : 0x000000); mm.emissiveIntensity = isN ? .9 : 0; });
+  facMats.forEach(mm => { mm.emissive.setHex(isN ? 0x8fb8ff : 0x000000); mm.emissiveIntensity = isN ? .85 : 0; });
+  lampHeads.forEach(h => { h.material.emissive.setHex(isN ? 0xffd27a : 0x000000); h.material.emissiveIntensity = isN ? 1.1 : 0; });
+  clouds.forEach(c => { c.material.color.setHex(M.cloud); c.material.opacity = M.cloudOp; });
+  steam.forEach(c => c.material.color.setHex(M.steam));
+  prot.material.opacity = isN ? .12 : .07;
+  document.getElementById("nightBtn").classList.toggle("on", isN);
+  const db = document.getElementById("duskBtn"); if (db) db.classList.toggle("on", m === "dusk");
+}
+function setNight(on) { setEnv(on ? "night" : "day"); }
+function toggleDusk() { setEnv(envMode === "dusk" ? "day" : "dusk"); }
+
+/* =====================================================================
+   5. DRONES  (hostile quadcopter, its "belief" hologram, baseline ghost, friendly)
+   Drones are drawn about 15x real size so they are visible from far away.
+   ===================================================================== */
+function makeDrone(body, opts = {}) {
+  const g = new THREE.Group(), s = opts.scale || 1;
+  const m = opts.wire ? new THREE.MeshBasicMaterial({ color:body, wireframe:true, transparent:true, opacity:.8 })
+                      : std(body, { metalness:.4, roughness:.45, transparent:!!opts.op, opacity:opts.op || 1 });
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(4.5 * s, 16, 10), m); hull.scale.set(1.3, .5, 1); g.add(hull);
+  // camera gimbal + lens under the body (this is a filming drone)
+  if (opts.camera) {
+    const dark = std(0x15181d, { metalness:.5, roughness:.4 });
+    const gimb = new THREE.Mesh(new THREE.SphereGeometry(2.2 * s, 16, 12), dark); gimb.position.set(0, -2.6 * s, 0); g.add(gimb);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(1.2 * s, 1.5 * s, 2 * s, 14), std(0x0a0c10, { metalness:.9, roughness:.12 })); lens.position.set(0, -4.1 * s, 0); g.add(lens);
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(1.05 * s, 14, 10), new THREE.MeshStandardMaterial({ color:0x2a6cff, metalness:.3, roughness:.05, emissive:0x12347a, emissiveIntensity:.6 })); glass.position.set(0, -4.9 * s, 0); g.add(glass);
+    g.lens = glass;
+    [-1, 1].forEach(sx => { const sk = new THREE.Mesh(new THREE.CylinderGeometry(.3 * s, .3 * s, 11 * s, 6), dark); sk.rotation.x = Math.PI / 2; sk.position.set(sx * 4 * s, -3.4 * s, 0); g.add(sk); });  // landing skids
+  }
+  g.rotors = [];
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, b]) => {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(.5 * s, .5 * s, 11 * s, 6), m);
+    arm.rotation.z = Math.PI / 2; arm.rotation.y = Math.atan2(b, a); arm.position.set(a * 3.9 * s, 0, -b * 3.9 * s); g.add(arm);
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(1 * s, 1 * s, 1.6 * s, 10), m); motor.position.set(a * 7.8 * s, .6 * s, -b * 7.8 * s); g.add(motor);
+    const blur = new THREE.Mesh(new THREE.CircleGeometry(5 * s, 24), opts.wire ? m : basic(0x222831, .28));
+    blur.rotation.x = -Math.PI / 2; blur.position.set(a * 7.8 * s, 1.5 * s, -b * 7.8 * s); g.add(blur); g.rotors.push(blur);
+  });
+  if (opts.led) { const led = new THREE.Mesh(new THREE.SphereGeometry(1.1 * s, 8, 8), new THREE.MeshBasicMaterial({ color:opts.led })); led.position.set(0, -1.3 * s, opts.camera ? -5.5 * s : 0); g.add(led); g.led = led; }
+  g.traverse(o => o.castShadow = !opts.wire && !opts.op);
+  return g;
+}
+const uav = makeDrone(0x2a2e35, { scale:1.9, led:0xff2a3a, camera:true }); scene.add(uav);
+const belief = makeDrone(COL.cyan, { scale:1.9, wire:true }); scene.add(belief);
+const ghost = makeDrone(0xffffff, { scale:1.6, op:.45 }); scene.add(ghost);
+const friendly = makeDrone(0x2f6fd6, { scale:1.1, led:0x41d9ff }); scene.add(friendly);
+const shield = new THREE.Mesh(new THREE.SphereGeometry(26, 24, 16), basic(COL.green, 0)); scene.add(shield);
+const ekLine = line([new THREE.Vector3(), new THREE.Vector3()], COL.cyan, 1, true); scene.add(ekLine);
+const dropLine = line([new THREE.Vector3(), new THREE.Vector3()], 0xffffff, .35); scene.add(dropLine);
+const droneShadowDot = new THREE.Mesh(new THREE.CircleGeometry(9, 20), basic(0x000000, .25)); droneShadowDot.rotation.x = -Math.PI / 2; scene.add(droneShadowDot);
+
+/* =====================================================================
+   6. FLOATING LABELS (3D position -> screen position)
+   ===================================================================== */
+const labels = [];
+function label(text, color, getPos, big = false) {
+  const el = document.createElement("div"); el.className = "lbl" + (big ? " big" : ""); el.style.borderColor = color; el.innerHTML = text;
+  if (color) el.style.boxShadow = `0 0 0 1px ${color}55`; document.body.appendChild(el);
+  const L = { el, getPos, visible:true }; labels.push(L); return L;
+}
+function updateLabels() {
+  const clean = document.body.classList.contains("clean");
+  for (const L of labels) {
+    const p = L.getPos(); if (!p || !L.visible) { L.el.style.display = "none"; continue; }
+    const v = p.clone().project(camera), sx = (v.x * .5 + .5) * innerWidth;
+    if (v.z > 1 || (!clean && (sx < 300 || sx > innerWidth - 320))) { L.el.style.display = "none"; continue; }
+    L.el.style.display = "block"; L.el.style.left = sx + "px"; L.el.style.top = (-v.y * .5 + .5) * innerHeight + "px";
+  }
+}
+label("<span style='color:#ff8a95'>RESTRICTED</span> · NATIONAL ENERGY FACILITY", "#ff4d5e", () => new THREE.Vector3(0, 210, 0), true);
+label("ANTI-DRONE RADAR", "#41d9ff", () => STATION.clone().setY(62));
+label("APPROVED SAFE LANDING ZONE", "#38e3a1", () => V3(SL[0], SL[1], 30));
+label("RESIDENTIAL AREA · NO-GO", "#ffb23e", () => V3((rx0 + rx1) / 2, (ry0 + ry1) / 2, 70));
+const lblUav = label("UNAUTHORISED UAV", "#ff4d5e", () => uav.position.clone().add(new THREE.Vector3(0, 30, 0)), true);
+const lblBelief = label("UAV THINKS IT IS HERE", "#41d9ff", () => belief.position.clone().add(new THREE.Vector3(0, 28, 0)));
+const lblGhost = label("NO-ACTION BASELINE", "#ffffff", () => ghost.position.clone().add(new THREE.Vector3(0, 24, 0)));
+const lblGcs = label("HOSTILE OPERATOR", "#ffb23e", () => gcs.position.clone().setY(40));
+
+/* =====================================================================
+   7. PER-SCENARIO OBJECTS AND PLAYBACK
+   ===================================================================== */
+let S = null, dyn = [], T = 0, playing = false, speed = 2, lastT = 0, lastTrailIdx = -1, stampShown = false, dangerLevel = 0;
+const gcs = new THREE.Group(); scene.add(gcs);
+{ const van = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 6), std(0xe8e4da)); van.position.y = 3; van.castShadow = true; gcs.add(van);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(.4, .4, 20, 6), steel); mast.position.set(3, 16, 0); gcs.add(mast); }
+const c2Link = line([new THREE.Vector3(), new THREE.Vector3()], COL.green, .6, true); scene.add(c2Link);
+const effectBeam = line([new THREE.Vector3(), new THREE.Vector3()], COL.violet, 0); scene.add(effectBeam);
+let trail, beliefTrail;
+const packets = [];
+function addDyn(o) { scene.add(o); dyn.push(o); return o; }
+function pathLine(frames, upto, ix, iy, color, op) {
+  const pts = []; for (let i = 0; i <= upto; i += 2) pts.push(V3(frames[i][ix], frames[i][iy], frames[i][5]));
+  if (pts.length < 2) pts.push(pts[0].clone()); return line(pts, color, op);
+}
+function loadScenario(idx, keepTime = false) {
+  S = R.scenarios[idx];
+  { let c = 0, x = 0; S._cumRec = []; S._cumTx = [];
+    for (const fr of S.frames) { if (fr[11]) c++; if (fr[12]) x++; S._cumRec.push(c * FRAME_DT); S._cumTx.push(x * FRAME_DT); } }
+  dyn.forEach(o => scene.remove(o)); dyn = [];
+  packets.splice(0).forEach(p => scene.remove(p.mesh));
+  addDyn(line([S.home, ...S.waypoints].map(p => V3(p[0], p[1], 50)), 0xffffff, .6, true));
+  S.waypoints.forEach((w, i) => { const m = addDyn(new THREE.Mesh(new THREE.OctahedronGeometry(i ? 7 : 5), basic(i ? COL.red : 0xffffff, .9))); m.position.copy(V3(w[0], w[1], 50)); });
+  gcs.position.copy(V3(S.home[0], S.home[1]));
+  addDyn(pathLine(BASE.frames, BASE.frames.length - 1, 1, 2, 0xffffff, .3)).userData.ghost = true;
+  lastTrailIdx = -1; injectedAlertShown = false; stampShown = false; hide("stamp");
+  if (!keepTime) { setTime(0); lastT = 0; }
+  buildPanels(); buildTimeline();
+  document.getElementById("scSelect").value = idx;
+}
+const tEnd = () => S.frames[S.frames.length - 1][0];
+function setTime(t) { T = Math.max(0, Math.min(tEnd(), t)); }
+function frameAt(frames, t) {
+  const f = Math.min(frames.length - 1, Math.max(0, t / FRAME_DT)), i = Math.floor(f), j = Math.min(frames.length - 1, i + 1), a = f - i;
+  const A = frames[i], B = frames[j], L = k => A[k] + (B[k] - A[k]) * a;
+  return { i, hb:A[10] ?? 0, cap:A[11] ?? 0, tx:A[12] ?? 0, x:L(1), y:L(2), ex:L(3), ey:L(4), alt:L(5), mode:A[6], active:A[7], ek:L(8), age:L(9), vx:(B[1] - A[1]) / FRAME_DT, vy:(B[2] - A[2]) / FRAME_DT };
+}
+
+/* =====================================================================
+   8. LEFT PANEL + TIMELINE (from the event log)
+   ===================================================================== */
+const firstEvent = re => { const r = S.log.find(l => re.test(l.event)); return r ? r.t : null; };
+const modColor = m => ({ monitor:"#41d9ff", decision:"#a98bff", safety:"#38e3a1", uav:"#ffb23e", evaluation:"#fff" }[m] || "#9fb0cc");
+let chainSteps = [];
+function buildPanels() {
+  document.getElementById("scTitle").textContent = S.label;
+  document.getElementById("scDesc").textContent = STORY[S.name][1];
+  const mt = META[S.name];
+  document.getElementById("ciaWrap").innerHTML = `<span class="ciaTag" style="color:${roleColor(S.name)};border:1px solid ${roleColor(S.name)};margin-right:6px">${ROLE[S.name]}</span>` +
+    `<span class="ciaTag" style="color:${CIA_COLOR[mt.cia]};border:1px solid ${CIA_COLOR[mt.cia]}">${mt.cia}</span>` +
+    `<div style="font-size:11.5px;color:var(--dim);margin-top:6px">Attack surface: ${mt.subName}</div>`;
+  document.getElementById("arch").innerHTML = buildArch(mt.sub, false);
+  const P = S.profile, yn = b => `<span class="${b ? "ok" : "bad"}">${b ? "YES" : "NO"}</span>`;
+  document.getElementById("defs").innerHTML = `<span>Effect under test</span><b style="color:var(--violet)">${S.effect || "none"}</b>
+    <span>Command authentication</span>${yn(P.require_auth)}<span>Anti-replay check</span>${yn(P.freshness_check)}
+    <span>Link-loss failsafe</span><span class="${P.failsafe === "RTL" ? "ok" : "bad"}">${P.failsafe}</span>`;
+  chainSteps = [["Anomaly observed", firstEvent(/^ANOMALY/)], ["Threat identified", firstEvent(/^THREAT_IDENTIFIED/)],
+    ["Authorisation and safety check", firstEvent(/SAFETY CHECK/)], ["Cyber effect engaged", S.effect ? firstEvent(/^EFFECT_ENGAGED/) : null],
+    ["UAV response measured", firstEvent(/^EFFECT_OBSERVED/)], ["Outcome: " + S.result.outcome, S.result.t_end]];
+  document.getElementById("chain").innerHTML = chainSteps.map(s => `<div class="step"><b>${s[0]}</b><small class="tt"></small></div>`).join("");
+  document.getElementById("log").innerHTML = S.log.map(l => `<div data-t="${l.t}"><em>${l.t.toFixed(1).padStart(5)}s</em> <span style="color:${modColor(l.module)}">${l.module.toUpperCase()}</span> ${l.event}</div>`).join("");
+}
+function buildTimeline() {
+  const tr = document.getElementById("track"); tr.querySelectorAll(".win,.mk").forEach(e => e.remove());
+  const pct = t => (100 * t / tEnd()) + "%";
+  (S.result.effect_windows || []).forEach(([a, b]) => { const d = document.createElement("div"); d.className = "win";
+    d.style.left = pct(a); d.style.width = (100 * (b - a) / tEnd()) + "%"; tr.insertBefore(d, tr.querySelector(".fill")); });
+  S.log.filter(l => /ANOMALY|THREAT_IDENTIFIED|EFFECT_OBSERVED|MISSION_OUTCOME/.test(l.event)).forEach(l => {
+    const d = document.createElement("div"); d.className = "mk"; d.style.left = pct(l.t); d.style.background = modColor(l.module); tr.appendChild(d); });
+}
+const track = document.getElementById("track"); let scrub = false;
+const seek = e => { const r = track.getBoundingClientRect(); setTime(tEnd() * (e.clientX - r.left) / r.width); };
+track.addEventListener("pointerdown", e => { scrub = true; seek(e); });
+addEventListener("pointermove", e => scrub && seek(e)); addEventListener("pointerup", () => scrub = false);
+
+/* =====================================================================
+   9. ATTACK VISUALS (packets, beam, dome, shield, alerts)
+   ===================================================================== */
+function sendPacket(from, to, color, dur, onArrive, dropAt = null) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(3.5, 10, 10), new THREE.MeshBasicMaterial({ color, transparent:true }));
+  scene.add(mesh); packets.push({ mesh, from:from.clone(), to:to.clone(), t0:T, dur, onArrive, dropAt });
+}
+function burst(pos, color) { const m = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 12), basic(color, .8)); m.position.copy(pos); scene.add(m); packets.push({ mesh:m, burst:true, t0:T, dur:1.2 }); }
+function updatePackets() {
+  for (let k = packets.length - 1; k >= 0; k--) {
+    const p = packets[k], a = (T - p.t0) / p.dur;
+    if (a < 0 || a > 1) { scene.remove(p.mesh); packets.splice(k, 1); if (a > 1 && p.onArrive) p.onArrive(); continue; }
+    if (p.burst) { p.mesh.scale.setScalar(1 + a * 6); p.mesh.material.opacity = .8 * (1 - a); continue; }
+    if (p.dropAt !== null && a > p.dropAt) { p.mesh.material.opacity = Math.max(0, 1 - (a - p.dropAt) * 4); p.mesh.position.y -= 1.5; continue; }
+    p.mesh.position.lerpVectors(p.from, p.to, a); p.mesh.position.y += Math.sin(a * Math.PI) * 35;
+  }
+}
+// ---- hostile camera cone (films straight down) + footage-uplink packets to the control centre ----
+const camCone = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1, 20, 1, true), basic(COL.green, 0)); scene.add(camCone);
+const recDot = document.createElement("div"); recDot.className = "recdot"; document.body.appendChild(recDot);
+const missRing = new THREE.Mesh(new THREE.RingGeometry(38, 44, 48), basic(COL.red, 0)); missRing.rotation.x = -Math.PI / 2; missRing.position.y = 1.2; scene.add(missRing);
+const missLine = line([new THREE.Vector3(), new THREE.Vector3()], COL.red, 0, true); scene.add(missLine);
+let exfilClock = 0;
+// ---- additive glow sprites (cheap bloom) ----
+const GLOWTEX = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,255,1)");
+  gr.addColorStop(.3, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c); })();
+function glowSprite(hex, size) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOWTEX, color: hex,
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .8 })); sp.scale.set(size, size, 1); scene.add(sp); return sp; }
+const droneGlow = glowSprite(0xff3b4e, 90), effGlow = glowSprite(0xa98bff, 200), assetGlow = glowSprite(0xff6a4d, 190);
+assetGlow.position.set(0, 20, 0);
+function updateGlow(F, now) {
+  droneGlow.visible = !duel; droneGlow.position.copy(uav.position); droneGlow.material.opacity = .45 + .3 * Math.sin(now * .01);
+  const beamOn = F.active && !!S.effect;
+  effGlow.visible = beamOn && !duel;
+  if (beamOn) { effGlow.position.copy(uav.position);
+    effGlow.material.color.setHex(S.effect === "GNSS_SPOOF" || S.effect === "UNAUTH_CMD" ? COL.violet : COL.amber);
+    effGlow.material.opacity = .4 + .25 * Math.sin(now * .02); }
+  assetGlow.material.opacity = (Math.hypot(F.x, F.y) < W.protected_radius ? .3 : .16) + .07 * Math.sin(now * .015);
+  assetGlow.visible = !duel;
+}
+
+// ---- tactical radar minimap (2D) ----
+const mmc = document.getElementById("mmc"), mmx = mmc.getContext("2d");
+function drawMinimap(F) {
+  if (duel || !document.body.classList.contains("hud")) return;
+  const w = mmc.width, h = mmc.height, cx = w / 2, cy = h / 2, sc = (h * .5 - 12) / 1300;
+  const SX = v => cx + v * sc, SY = v => cy - v * sc, dot = (x, y, r) => { mmx.beginPath(); mmx.arc(x, y, r, 0, 7); mmx.fill(); };
+  mmx.clearRect(0, 0, w, h);
+  mmx.lineWidth = 1.5;
+  mmx.strokeStyle = "rgba(169,139,255,.22)"; mmx.beginPath(); mmx.arc(cx, cy, W.area_effect_radius * sc, 0, 7); mmx.stroke();
+  mmx.strokeStyle = "rgba(255,178,62,.45)"; mmx.beginPath(); mmx.arc(cx, cy, W.warning_radius * sc, 0, 7); mmx.stroke();
+  mmx.fillStyle = "rgba(255,77,94,.15)"; mmx.strokeStyle = "rgba(255,77,94,.8)"; mmx.beginPath();
+  mmx.arc(cx, cy, W.protected_radius * sc, 0, 7); mmx.fill(); mmx.stroke();
+  const r = W.residential; mmx.fillStyle = "rgba(255,154,107,.16)"; mmx.fillRect(SX(r[0]), SY(r[3]), (r[1] - r[0]) * sc, (r[3] - r[2]) * sc);
+  const ang = performance.now() * .001 % (Math.PI * 2);
+  mmx.strokeStyle = "rgba(65,217,255,.35)"; mmx.beginPath(); mmx.moveTo(cx, cy); mmx.lineTo(cx + Math.cos(ang) * h, cy + Math.sin(ang) * h); mmx.stroke();
+  mmx.fillStyle = "#38e3a1"; dot(SX(W.safe_landing[0]), SY(W.safe_landing[1]), 2.5);
+  mmx.fillStyle = "#e8e8ff"; dot(cx, cy, 3);
+  const fa = S.friendly_phase + W.friendly_speed / W.friendly_radius * T;
+  mmx.fillStyle = "#2f6fd6"; dot(SX(W.friendly_radius * Math.cos(fa)), SY(W.friendly_radius * Math.sin(fa)), 2.5);
+  mmx.fillStyle = "#ffb23e"; dot(SX(S.home[0]), SY(S.home[1]), 2.5);
+  if (Math.hypot(F.x - F.ex, F.y - F.ey) > 12) { mmx.fillStyle = "#41d9ff"; dot(SX(F.ex), SY(F.ey), 2.5); }
+  mmx.fillStyle = "#ff3b4e"; dot(SX(F.x), SY(F.y), 4);
+  mmx.strokeStyle = "rgba(255,59,78,.9)"; mmx.lineWidth = 1; mmx.beginPath(); mmx.arc(SX(F.x), SY(F.y), 7, 0, 7); mmx.stroke();
+}
+
+// ---- lock-on reticle + state readout ----
+const reticle = document.getElementById("reticle"), mmState = document.getElementById("mmState");
+function updateTactical(F, now) {
+  const tThreat = chainSteps[1] ? chainSteps[1][1] : null, tEng = chainSteps[3] ? chainSteps[3][1] : null, tE = S.result.t_end;
+  let state = "MONITOR";
+  if (tThreat != null && T >= tThreat) state = "THREAT";
+  if (tEng != null && T >= tEng) state = "ENGAGED";
+  if (T >= tE - 0.3) state = S.result.outcome;
+  if (mmState) mmState.textContent = state;
+  const lock = !duel && document.body.classList.contains("hud") && tThreat != null && T >= tThreat && T < tE - 0.3;
+  if (lock) { const v = uav.position.clone().project(camera);
+    if (v.z < 1) { reticle.style.display = "block"; reticle.style.left = (v.x * .5 + .5) * innerWidth + "px"; reticle.style.top = (-v.y * .5 + .5) * innerHeight + "px"; }
+    else reticle.style.display = "none"; }
+  else reticle.style.display = "none";
+}
+
+function updateMission(F, now, dt) {
+  const hovering = Math.hypot(F.vx, F.vy) < 3 && F.alt > 20 && F.mode === "MISSION";
+  const onTarget = !!F.cap, sending = !!F.tx;
+  camCone.visible = hovering && !duel;
+  if (camCone.visible) {
+    const h = Math.max(20, F.alt);
+    camCone.scale.set(h * 0.5, h, h * 0.5); camCone.position.copy(uav.position).setY(h / 2);
+    camCone.material.color.setHex(onTarget ? COL.green : COL.red);
+    camCone.material.opacity = (onTarget ? 0.16 : 0.12) + 0.05 * Math.sin(now * 0.01);
+  }
+  exfilClock += dt * speed;
+  if (playing && sending && exfilClock > 0.5) { exfilClock = 0;
+    sendPacket(uav.position, gcs.position.clone().setY(26), COL.green, 1.0, null, null); }   // footage reaching C2
+  // real target on the ground, and how far the drone's camera actually is from it
+  const realTgt = V3(S.waypoints[S.waypoints.length - 1][0], S.waypoints[S.waypoints.length - 1][1], 1.2);
+  const missM = Math.hypot(F.x - S.waypoints[S.waypoints.length - 1][0], F.y - S.waypoints[S.waypoints.length - 1][1]);
+  const diverted = hovering && !onTarget && !duel && missM > 30;   // filming, but well off the real target
+  missRing.material.opacity = diverted ? 0.45 + 0.15 * Math.sin(now * 0.008) : 0;
+  missLine.material.opacity = diverted ? 0.6 : 0;
+  if (diverted) {
+    missRing.position.set(uav.position.x, 1.2, uav.position.z);
+    missLine.geometry.setFromPoints([uav.position.clone().setY(2), realTgt]); missLine.computeLineDistances();
+  }
+  // floating label: green REC on target, amber DIVERTED off target
+  const show = (camCone.visible && onTarget) || diverted;
+  if (show) {
+    const v = uav.position.clone().add(new THREE.Vector3(24, 14, 0)).project(camera);
+    if (v.z < 1) {
+      recDot.style.display = "block";
+      recDot.style.left = (v.x * .5 + .5) * innerWidth + "px"; recDot.style.top = (-v.y * .5 + .5) * innerHeight + "px";
+      if (onTarget) { recDot.textContent = "\u25CF REC \u00B7 real target"; recDot.style.background = "rgba(255,45,58,0.9)"; }
+      else { recDot.textContent = "DIVERTED \u00B7 filming " + missM.toFixed(0) + " m off target"; recDot.style.background = "rgba(255,178,62,0.92)"; recDot.style.color = "#1a1200"; }
+    } else recDot.style.display = "none";
+  } else recDot.style.display = "none";
+  const rsec = S._cumRec[F.i] || 0, xsec = S._cumTx[F.i] || 0;
+  const er = document.getElementById("tRec"), ex = document.getElementById("tExf");
+  if (er) { er.textContent = rsec.toFixed(1) + " s"; er.style.color = rsec > 0 ? "#fff" : "var(--dim)"; }
+  if (ex) { ex.textContent = xsec.toFixed(1) + " s"; ex.style.color = xsec > 0 ? "var(--green)" : "var(--dim)"; }
+}
+// ---- attack chain strip (CPS cause -> effect) ----
+function updateChain(F) {
+  const eng = chainSteps[3] ? chainSteps[3][1] : null, on = [false, false, false, false, false];
+  if (S.effect) {
+    on[0] = eng != null && T >= eng;
+    on[1] = !!F.active || (S.result.accepted_injected > 0 && eng != null && T >= eng);
+    on[2] = on[1] && (F.ek > 8 || F.mode !== "MISSION" || S.result.accepted_injected > 0);
+    on[3] = F.mode !== "MISSION" || Math.hypot(F.x - F.ex, F.y - F.ey) > 12;
+    on[4] = T >= S.result.t_end - 0.3;
+  }
+  document.querySelectorAll("#chainStrip .cs").forEach((el, i) => el.classList.toggle("on", on[i]));
+}
+const alertEl = document.getElementById("alert"); let alertUntil = 0, injectedAlertShown = false, shieldFlash = 0, packetClock = 0, prevMode = null;
+function alertMsg(text, color) { alertEl.textContent = text; alertEl.style.color = color; alertEl.style.border = "1px solid " + color; alertEl.style.opacity = 1; alertUntil = performance.now() + 2600; }
+function fireEvents(t0, t1) {
+  if (t1 < t0) return;
+  for (const l of S.log) {
+    if (l.t <= t0 || l.t > t1) continue; const e = l.event;
+    if (/^ANOMALY/.test(e)) alertMsg("RADAR CONTACT · UNAUTHORISED UAV IN WARNING ZONE", "#ffb23e");
+    else if (/^THREAT_IDENTIFIED/.test(e) && mode !== "ops") alertMsg("THREAT IDENTIFIED · " + (l.range_m || "") + " m FROM ASSET", "#ff4d5e");
+    else if (/^EFFECT_ENGAGED/.test(e)) alertMsg("SIMULATED EFFECT ENGAGED · " + S.effect, "#a98bff");
+    else if (/^EFFECT_OBSERVED/.test(e)) alertMsg("EFFECT OBSERVED ON TARGET", "#41d9ff");
+    else if (/^injected/.test(e)) {
+      const ok = /ACCEPTED/.test(e), kind = e.split(" ")[1];
+      sendPacket(STATION_TOP, uav.position, S.effect === "REPLAY" ? COL.amber : COL.violet, .8, () => { burst(uav.position, ok ? COL.amber : COL.green); if (!ok) shieldFlash = 1; });
+      if (!injectedAlertShown) { injectedAlertShown = true;
+        alertMsg(ok ? "UAV ACCEPTED " + kind + " · NO PROTECTION" : "UAV REJECTED " + kind + " · " + (/STALE/.test(e) ? "ANTI-REPLAY" : "SIGNATURE CHECK"), ok ? "#ffb23e" : "#38e3a1"); }
+    }
+  }
+}
+
+/* =====================================================================
+   10. CAMERAS (drag orbit, presets, duel cameras)
+   ===================================================================== */
+let camMode = "orbit", yaw = 2.4, pitch = .42, dist = 1700, drag = null; const camLook = new THREE.Vector3(), camLookB = new THREE.Vector3();
+renderer.domElement.addEventListener("pointerdown", e => drag = { x:e.clientX, y:e.clientY });
+addEventListener("pointerup", () => drag = null);
+addEventListener("pointermove", e => { if (!drag) return;
+  yaw -= (e.clientX - drag.x) * .005; pitch = Math.min(1.45, Math.max(.06, pitch + (e.clientY - drag.y) * .004)); drag = { x:e.clientX, y:e.clientY };
+  if (camMode === "cine" || camMode === "top") setCam("orbit"); });
+renderer.domElement.addEventListener("wheel", e => { dist = Math.min(6000, Math.max(90, dist * (1 + e.deltaY * .001))); });
+function setCam(m) { camMode = m; segOn("camSeg", "c", m); if (m === "chase") { dist = 230; pitch = .3; } if (m === "orbit") dist = Math.max(dist, 800); }
+function orbitPos(tgt, d, y, p) { return new THREE.Vector3(tgt.x + d * Math.cos(p) * Math.sin(y), tgt.y + d * Math.sin(p), tgt.z + d * Math.cos(p) * Math.cos(y)); }
+function updateCamera(now) {
+  let tgt, d = dist, y = yaw, p = pitch;
+  if (camMode === "chase") tgt = uav.position;
+  else if (camMode === "top") { tgt = new THREE.Vector3(-100, 0, 400); d = 3200; p = 1.42; y = 0; }
+  else if (camMode === "cine") { tgt = uav.position.clone().lerp(new THREE.Vector3(), .3); d = 520 + 180 * Math.sin(now * .0003); y = now * .00013; p = .28 + .08 * Math.sin(now * .0002); }
+  else tgt = new THREE.Vector3(0, 0, 300).lerp(uav.position, .45);
+  if (duel) { tgt = uav.position.clone().lerp(new THREE.Vector3(0, 0, 0), .3); d = 480; p = .42; }
+  if (introUntil) { const k = Math.max(0, (introUntil - now) / 2600); d *= 1 + k * 2.2; p += k * 0.5; y -= k * 0.9; }
+  // follow smoothly, but jump straight there if the target is far away (after a scenario switch or a seek)
+  const follow = (cam, look, pos, tg) => { const k = cam.position.distanceTo(pos) > 900 ? 1 : .07;
+    cam.position.lerp(pos, k); look.lerp(tg, k === 1 ? 1 : .1); cam.lookAt(look); };
+  follow(camera, camLook, orbitPos(tgt, d, y, p), tgt);
+  follow(camB, camLookB, orbitPos(ghost.position.clone().lerp(new THREE.Vector3(), .3), 480, y, .42), ghost.position.clone().lerp(new THREE.Vector3(), .3));
+}
+
+/* =====================================================================
+   11. RIGHT PANEL (telemetry, e(k) scope, link, log)
+   ===================================================================== */
+const scope = document.getElementById("scope"), sx = scope.getContext("2d");
+function drawScope(F) {
+  const w = scope.width = scope.clientWidth * 2, h = scope.height = scope.clientHeight * 2;
+  const maxE = Math.max(60, ...S.frames.map(f => f[8])) * 1.1, X = t => t / tEnd() * w, Y = e => h - e / maxE * (h - 10) - 4;
+  (S.result.effect_windows || []).forEach(([a, b]) => { sx.fillStyle = "rgba(169,139,255,.16)"; sx.fillRect(X(a), 0, X(b) - X(a), h); });
+  sx.strokeStyle = "rgba(255,178,62,.8)"; sx.setLineDash([8, 8]); sx.beginPath(); sx.moveTo(0, Y(30)); sx.lineTo(w, Y(30)); sx.stroke(); sx.setLineDash([]);
+  sx.fillStyle = "rgba(255,178,62,.9)"; sx.font = "19px Consolas"; sx.fillText("30 m threshold", 10, Y(30) - 7);
+  sx.strokeStyle = "#41d9ff"; sx.lineWidth = 3; sx.beginPath();
+  for (let i = 0; i <= F.i; i += 2) { const f = S.frames[i]; i ? sx.lineTo(X(f[0]), Y(f[8])) : sx.moveTo(X(f[0]), Y(f[8])); } sx.stroke();
+  sx.fillStyle = "#fff"; sx.font = "bold 22px Consolas"; sx.fillText(F.ek.toFixed(1) + " m", w - 120, 26);
+}
+function updatePanels(F) {
+  document.getElementById("tRange").textContent = Math.hypot(F.x, F.y).toFixed(0) + " m";
+  document.getElementById("tSpeed").textContent = Math.hypot(F.vx, F.vy).toFixed(1) + " m/s";
+  document.getElementById("tAlt").textContent = F.alt.toFixed(0) + " m";
+  const md = document.getElementById("tMode"); md.textContent = F.mode; md.style.color = MODE_COLOR[F.mode] || "#fff";
+  const health = Math.max(0, 1 - Math.max(0, F.hb - .2) / 3), bar = document.getElementById("linkBar");
+  bar.style.width = health * 100 + "%"; bar.style.background = health > .7 ? "var(--green)" : health > .3 ? "var(--amber)" : "var(--red)";
+  document.getElementById("linkTxt").textContent = F.mode === "LANDED" ? "UAV landed" : F.hb > 3 ? "NO HEARTBEAT " + F.hb.toFixed(1) + " s" : "last heartbeat " + F.hb.toFixed(1) + " s ago";
+  document.querySelectorAll(".step").forEach((el, i) => {
+    const t = chainSteps[i][1], done = t !== null && T >= t, last = i === chainSteps.length - 1, win = S.result.outcome === "DIVERTED" || S.result.outcome === "INTERRUPTED";
+    el.classList.toggle("done", done); el.classList.toggle("win", done && last && win); el.classList.toggle("fail", done && last && !win);
+    el.querySelector(".tt").textContent = t === null ? (i === 3 ? "no action selected" : "not reached") : done ? "t = " + t.toFixed(1) + " s" : "pending";
+  });
+  let nowRow = null;
+  document.querySelectorAll("#log div").forEach(d => { const p = +d.dataset.t <= T; d.classList.toggle("past", p); d.classList.remove("now"); if (p) nowRow = d; });
+  if (nowRow) { nowRow.classList.add("now"); if (playing) nowRow.scrollIntoView({ block:"nearest" }); }
+  document.getElementById("clock").textContent = "t = " + T.toFixed(1) + " s";
+  const pc = 100 * T / tEnd() + "%"; document.getElementById("fill").style.width = pc; document.getElementById("head").style.left = pc;
+  if (!document.body.classList.contains("clean") && !duel) drawScope(F);
+}
+
+/* =====================================================================
+   12. OUTCOME STAMP + RESULTS WALL
+   ===================================================================== */
+const OUT_COLOR = { COMPLETED:"#ff4d5e", DELAYED:"#ffb23e", DIVERTED:"#38e3a1", INTERRUPTED:"#38e3a1" };
+const OUT_TXT = { COMPLETED:"MISSION COMPLETED", DELAYED:"MISSION DELAYED", DIVERTED:"MISSION DIVERTED", INTERRUPTED:"MISSION INTERRUPTED" };
+const show = id => document.getElementById(id).style.display = "grid", hide = id => document.getElementById(id).style.display = "none";
+function showStamp() {
+  const r = S.result, h = document.getElementById("stTitle"); show("stamp");
+  h.textContent = OUT_TXT[r.outcome] || r.outcome; h.style.color = OUT_COLOR[r.outcome];
+  document.getElementById("stSub").textContent = S.label + " · " + r.end_reason + (r.outcome === "COMPLETED" ? " · the response did not stop the mission" : r.outcome === "DELAYED" ? " · the mission was completed late" : " · the hostile mission was prevented");
+  const f = v => v === null || v === undefined ? "n/a" : (+v).toFixed(1);
+  document.getElementById("stGrid").innerHTML = [["Decision delay", f(r.decision_delay) + " s"], ["Effect seen after", f(r.effect_delay) + " s"],
+    ["Final miss from target", f(r.final_miss_m) + " m"], ["Closest to asset", f(r.min_dist_asset) + " m"], ["Max e(k)", f(r.e_k_max) + " m"],
+    ["Real footage recorded", f(r.recording_s) + " s"], ["Footage exfiltrated", f(r.exfiltrated_s) + " s"],
+    ["Injected cmds accepted", r.accepted_injected], ["Rejected (sig / stale)", r.rejected_auth + " / " + r.rejected_stale],
+    ["Safety verdict", r.unsafe ? "<span class='bad'>UNSAFE</span>" : "<span class='ok'>SAFE</span>"]].map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join("");
+  const [risk, lim] = concerns(S.name);
+  document.getElementById("stRisk").innerHTML = li(risk); document.getElementById("stLimit").innerHTML = li(lim);
+}
+/* Safety concerns and limits per response. Wording follows report sections 9.1 to 9.3; numbers are read
+   from results/summary.csv (simulated, 50 trials per scenario), not typed in by hand. */
+const SUM = n => R.summary.find(x => x.scenario === n) || {};
+const num = (v, d = 0) => v === "" || v === undefined || v === null || isNaN(+v) ? "n/a" : (+v).toFixed(d);
+function concerns(n) {
+  const m = SUM(n), tr = m.trials || "n/a", fx = num(m.mean_friendly_exposure_s), breach = num(100 * (+m.protected_breach_rate || 0));
+  return ({
+    BASELINE:[[`No intervention: the UAV completed its mission and entered the protected airspace in ${breach}% of trials.`],
+      ["This run is the reference that every response is compared against."]],
+    GNSS_SPOOF:[[`Area effect: it also affects friendly GNSS users. The friendly drone was exposed for ${fx} s per trial on average.`,
+        `The UAV still crossed the protected airspace in ${breach}% of trials. Spoofing prevents the hover, not the overflight.`],
+      ["The offset needs time to build up, so the effect is slow to confirm.", "UAVs with a GNSS-vs-inertial consistency monitor usually detected it and completed the mission.", "Defeated by sensor-fusion consistency checks and GNSS signal authentication."]],
+    GNSS_SPOOF_ABRUPT:[[`The UAV's navigation filter reset in ${m.nav_reset_trials ?? "n/a"} of ${tr} trials, causing a sudden position jump of about 450 m. The safety module classes this as unsafe.`,
+        `Area effect: the friendly drone was exposed for ${fx} s per trial on average.`],
+      ["The defender cannot fully predict how the UAV's own filter will react.", "Defeated by sensor-fusion consistency checks and GNSS signal authentication."]],
+    COMM_DOS:[[`Area effect: it denies friendly links too. The friendly drone was exposed for ${fx} s per trial on average.`,
+        "The failsafe returns the UAV to its operator, who sends it back, so the effect had to be re-engaged several times."],
+      ["Works only if the failsafe triggers: messages are lost in bursts and some heartbeats get through, so UAVs with a long failsafe timeout often kept flying.", "Defeated by a disabled failsafe or autonomous flight."]],
+    COMM_DOS_PARTIAL:[[`Area effect: the friendly drone was exposed for ${fx} s per trial on average, with no mission disruption gained.`],
+      ["60% message loss usually did not keep the link down long enough to trigger the failsafe; it worked mainly against short failsafe timeouts."]],
+    COMM_DOS_NOFS:[[`Unsafe in ${num(100 * (+m.unsafe_rate || 0))}% of trials: UAVs with a secondary link-quality failsafe landed where they were, outside an approved landing site.`,
+        `Area effect on friendly links (friendly exposure ${fx} s per trial on average).`],
+      ["With the failsafe disabled most UAVs ignore the lost link and complete their mission. Link denial depends on hidden UAV settings."]],
+    REPLAY:[["Unpredictable flight while the UAV re-flies old route legs, with long periods of acceleration at its limit.",
+        "Targeted effect: no friendly exposure and no safety violation in this model."],
+      ["Message signatures alone do not stop replay, but the effect only works if the UAV has no freshness check.", "An attentive operator who corrects the waypoint can often recover the mission.", "Defeated by anti-replay checks (sequence number and time window)."]],
+    REPLAY_PROTECTED:[["No unsafe state was recorded."],
+      [`${m.rejected_stale_total ?? "n/a"} replayed messages were rejected in total. The few successes were on UAVs whose freshness check had an implementation gap.`]],
+    UNAUTH_CMD:[["The operator can contest the command by re-sending MISSION, so the UAV was held near the safe zone instead of landing.",
+        "The landing site must be checked as safe before the command is used. The safety check did this here."],
+      ["Works only if the UAV accepts commands without authentication. A fast operator who keeps re-sending MISSION sometimes completes the mission late.", "Defeated by message authentication (MAC)."]],
+    UNAUTH_CMD_AUTH:[["No unsafe state was recorded."],
+      [`${m.rejected_auth_total ?? "n/a"} forged messages were rejected in total. The few successes were on UAVs whose land-command path skipped the signature check.`]],
+  })[n] || [[], []];
+}
+const LIMITS = ["Kinematic point-mass model; no attitude dynamics, motor saturation, real wind field or terrain.",
+  "The UAV's navigation filter, failsafe and command handling are simplified generic logic. Real autopilots differ and many contain additional protections.",
+  "Effects are abstract data changes; their real-world feasibility, range, power and legality are not modelled and no claim is made about them.",
+  "The operator model is simple (fixed reaction rules). A capable operator could switch to manual control or notice spoofing from video.",
+  "Threat-detection results depend on the synthetic benign-traffic model. A real false-positive rate would depend on local traffic.",
+  "The per-trial ranges and shares of UAV settings and operator behaviour are assumptions chosen for this study, not measured from real UAVs.",
+  "50 trials per scenario. A rate near 50% has a 95% confidence interval of about +/-14 percentage points, so small differences are not significant."];
+const SAFETY = ["No real GNSS spoofer, jammer, radio interference equipment, drone takeover method or command transmission was used.",
+  "No real UAV, third-party infrastructure, public radio service or aviation system was tested or targeted.",
+  "The attack component is an abstract software model of cyber effects on simulator data, not an intrusion capability.",
+  "All outcomes are simulated and are not claims about real systems.",
+  "A responsible system needs legal authority, human authorization, a predicted-outcome safety check, protection of friendly systems and continuous monitoring of the effect."];
+const li = a => a.map(x => `<li>${x}</li>`).join("");
+document.getElementById("wallLim").innerHTML = li(LIMITS);
+document.getElementById("wallSafe").innerHTML = li(SAFETY);
+document.getElementById("stClose").onclick = () => hide("stamp");
+document.getElementById("stAgain").onclick = () => { hide("stamp"); startOps(true); };
+function buildWall() {
+  const bar = (v, c) => `<div class="meter"><div style="width:${v * 100}%;background:${c}"></div></div>`;
+  document.getElementById("wallGrid").innerHTML = R.scenarios.map((s, i) => { const m = R.summary.find(x => x.scenario === s.name) || {};
+    const dis = +m.mission_disruption_rate || 0, comp = +m.mission_completion_rate || 0, uns = +m.unsafe_rate || 0;
+    const mt = META[s.name];
+    return `<div class="wc" data-i="${i}"><h4>${STORY[s.name][0]} <span class="ciaTag" style="float:right;color:${CIA_COLOR[mt.cia]};border:1px solid ${CIA_COLOR[mt.cia]}">${mt.cia}</span></h4>
+      <div style="font:600 9.5px var(--mono);color:${roleColor(s.name)};margin:-4px 0 8px">${ROLE[s.name]}</div>
+      <div class="row"><span>Mission disruption</span><b>${(dis * 100).toFixed(0)}%</b></div>${bar(dis, "var(--green)")}
+      <div class="row"><span>Mission completion</span><b>${(comp * 100).toFixed(0)}%</b></div>${bar(comp, "var(--red)")}
+      <div class="row"><span>Unsafe outcome</span><b>${(uns * 100).toFixed(0)}%</b></div>${bar(uns, "var(--amber)")}
+      <div class="row"><span>Effect seen after</span><b>${m.mean_effect_obs_delay_s ? (+m.mean_effect_obs_delay_s).toFixed(1) + " s" : "n/a"}</b></div>
+      <div class="row"><span>Final miss from target</span><b>${(+m.mean_final_miss_m || 0).toFixed(0)} m</b></div>
+      <div class="row"><span>Footage exfiltrated</span><b>${(+m.mean_exfiltrated_s || 0).toFixed(1)} s</b></div>
+      <div class="row"><span>Trials</span><b>${m.trials || "-"}</b></div></div>`; }).join("");
+  document.querySelectorAll(".wc").forEach(c => c.onclick = () => { hide("wall"); setMode("lib"); loadScenario(+c.dataset.i); playing = true; syncPlay(); });
+}
+const openWall = () => { hide("stamp"); document.getElementById("wall").style.display = "block"; playing = false; syncPlay(); };
+document.getElementById("wallBtn").onclick = openWall; document.getElementById("stWall").onclick = openWall;
+document.getElementById("wallClose").onclick = () => hide("wall");
+
+/* =====================================================================
+   13. MODES: Live Ops (you choose the response), Briefing (guided tour), Library
+   ===================================================================== */
+let mode = "ops", opsPending = false, duel = false;
+const GROUPS = [["Do nothing", ["BASELINE"]], ["GNSS spoofing", ["GNSS_SPOOF", "GNSS_SPOOF_ABRUPT"]],
+  ["Link denial", ["COMM_DOS", "COMM_DOS_PARTIAL", "COMM_DOS_NOFS"]], ["Command replay", ["REPLAY", "REPLAY_PROTECTED"]], ["Forged command", ["UNAUTH_CMD", "UNAUTH_CMD_AUTH"]]];
+document.getElementById("opts").innerHTML = GROUPS.map(([g, list]) => `<div class="grp"><h4>${g}</h4>${list.map(n =>
+  `<button class="opt" data-n="${n}"><span style="float:right;font:600 9px var(--mono);color:${roleColor(n)}">${ROLE[n]}</span>${STORY[n][0]}<small>${R.scenarios[IDX(n)].label}</small></button>`).join("")}</div>`).join("");
+document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+  hide("engage"); opsPending = false; loadScenario(IDX(b.dataset.n), true); lastT = T - .01; playing = true; syncPlay();
+  if (b.dataset.n !== "BASELINE") setDuel(true);                     // show baseline vs. your choice side by side
+});
+function startOps(skipIntro) {
+  setMode("ops", true); setDuel(false); loadScenario(IDX("BASELINE")); opsPending = true;
+  if (skipIntro) { setTime(ENGAGE_T - 12); lastT = T; playing = true; syncPlay(); setCam("cine"); }
+  else { playing = false; syncPlay(); show("intro"); }
+}
+document.getElementById("introGo").onclick = () => { hide("intro"); playing = true; syncPlay(); setCam("cine"); };
+
+// Briefing: plays every scenario from shortly before engagement, with captions
+const TOUR = ["BASELINE", "GNSS_SPOOF", "GNSS_SPOOF_ABRUPT", "COMM_DOS", "COMM_DOS_PARTIAL", "COMM_DOS_NOFS", "REPLAY", "REPLAY_PROTECTED", "UNAUTH_CMD", "UNAUTH_CMD_AUTH"];
+let tourIdx = 0, tourHold = 0;
+function tourStep() {
+  if (tourIdx >= TOUR.length) { document.getElementById("caption").style.display = "none"; setMode("lib", true); openWall(); return; }
+  const n = TOUR[tourIdx]; loadScenario(IDX(n)); setTime(ENGAGE_T - 15); lastT = T; playing = true; syncPlay(); speed = 8;
+  setDuel(n !== "BASELINE"); setCam(tourIdx % 2 ? "chase" : "cine");
+  document.getElementById("capKick").textContent = `BRIEFING ${tourIdx + 1} / ${TOUR.length} · ${STORY[n][0].toUpperCase()}`;
+  document.getElementById("capTxt").textContent = STORY[n][1]; document.getElementById("caption").style.display = "block";
+}
+function setMode(m, quiet = false) {
+  mode = m; segOn("modeSeg", "m", m); opsPending = false; hide("engage"); hide("intro");
+  document.getElementById("caption").style.display = m === "brief" ? "block" : "none";
+  if (quiet) return;
+  if (m === "ops") startOps(false);
+  if (m === "brief") { tourIdx = 0; tourHold = 0; tourStep(); }
+  if (m === "lib") { setDuel(false); playing = false; syncPlay(); }
+}
+function setDuel(on) { duel = on; document.body.classList.toggle("duel", on); document.body.classList.toggle("showchain", !on); segOn("viewSeg", "v", on ? "duel" : "single"); }
+
+/* =====================================================================
+   14. CONTROLS
+   ===================================================================== */
+function segOn(id, key, val) { document.querySelectorAll(`#${id} .btn`).forEach(b => b.classList.toggle("on", b.dataset[key] === String(val))); }
+const sel = document.getElementById("scSelect");
+sel.innerHTML = R.scenarios.map((s, i) => `<option value="${i}">${i}. [${ROLE[s.name]}] ${s.label}</option>`).join("");
+sel.onchange = () => { setMode("lib", true); loadScenario(+sel.value); playing = true; syncPlay(); };
+document.querySelectorAll("#modeSeg .btn").forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll("#viewSeg .btn").forEach(b => b.onclick = () => setDuel(b.dataset.v === "duel"));
+document.querySelectorAll("#camSeg .btn").forEach(b => b.onclick = () => setCam(b.dataset.c));
+document.querySelectorAll("#spdSeg .btn").forEach(b => b.onclick = () => { speed = +b.dataset.s; segOn("spdSeg", "s", b.dataset.s); });
+const playBtn = document.getElementById("play"), syncPlay = () => playBtn.textContent = playing ? "Pause" : "Play";
+playBtn.onclick = () => { if (T >= tEnd()) setTime(0); playing = !playing; syncPlay(); };
+document.getElementById("restart").onclick = () => { if (mode === "ops") return startOps(true); setTime(0); lastT = 0; hide("stamp"); };
+const toggleClean = () => document.body.classList.toggle("clean");
+document.getElementById("cleanBtn").onclick = toggleClean;
+document.getElementById("nightBtn").onclick = () => setEnv(envMode === "night" ? "day" : "night");
+document.getElementById("duskBtn").onclick = () => toggleDusk();
+document.getElementById("minimap").onclick = () => {
+  const mm = document.getElementById("minimap"); const big = mm.classList.toggle("big");
+  document.getElementById("mmExp").textContent = big ? "⤡" : "⤢";
+};
+let introUntil = 0;
+document.getElementById("helpBtn").onclick = () => show("help");
+document.getElementById("hudBtn").onclick = () => { document.body.classList.toggle("hud"); document.getElementById("hudBtn").classList.toggle("on"); };
+document.getElementById("archBtn").onclick = () => { buildArchBig(); show("archPanel"); };
+function buildArchBig() {
+  const mt = META[S.name];
+  document.getElementById("archBig").innerHTML = buildArch(mt.sub, true);
+  const rows = [["GNSS spoofing","GNSS sensor","Integrity","false position fed to the navigation filter"],
+    ["Link denial","Datalink radio","Availability","commands and video footage cannot get through"],
+    ["Command replay","Datalink radio (command path)","Freshness / Integrity","an old genuine command is re-sent"],
+    ["Forged command","Datalink radio (command path)","Authenticity","a fake command is accepted as genuine"]];
+  document.getElementById("archLegend").innerHTML = rows.map(r =>
+    `<div class="al"><b>${r[0]}</b><div style="color:var(--dim)">hits: ${r[1]}</div><div>property: <span style="color:${CIA_COLOR[r[2]]}">${r[2]}</span></div><div style="color:var(--dim);margin-top:3px">${r[3]}</div></div>`).join("");
+}
+addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); playBtn.click(); }
+  if (e.code === "KeyH") toggleClean();
+  if (e.code === "KeyN") setNight(!night);
+  if (e.code === "KeyD") setDuel(!duel);
+  if (e.code === "KeyA") document.getElementById("archBtn").click();
+  if (e.code === "KeyU") document.getElementById("hudBtn").click();
+  if (e.key === "?") show("help");
+  if (e.code === "Escape") { hide("help"); hide("archPanel"); hide("wall"); }
+  if (/^Digit\d$/.test(e.code)) { setMode("lib", true); loadScenario(+e.code.slice(5)); playing = true; syncPlay(); }
+});
+
+/* =====================================================================
+   15. MAIN LOOP
+   ===================================================================== */
+let prevNow = performance.now();
+function tick(now) {
+  const dt = Math.min(.1, (now - prevNow) / 1000); prevNow = now;
+  if (playing) { setTime(T + dt * speed); if (T >= tEnd()) { playing = false; syncPlay(); } }
+  // Live Ops: freeze at the moment the threat is confirmed and ask the operator
+  if (mode === "ops" && opsPending && T >= ENGAGE_T) { setTime(ENGAGE_T); playing = false; syncPlay(); opsPending = false;
+    document.getElementById("engageTxt").textContent = `The drone is ${Math.round(Math.hypot(frameAt(S.frames, T).x, frameAt(S.frames, T).y))} m from the facility and closing. The safety check confirmed the approved landing site is clear. Pick one pre-approved simulated effect.`;
+    alertMsg("THREAT CONFIRMED · AWAITING OPERATOR DECISION", "#ff4d5e"); show("engage"); }
+  if (T < lastT) { injectedAlertShown = false; packets.splice(0).forEach(p => scene.remove(p.mesh)); stampShown = false; }
+  fireEvents(lastT, T);
+
+  const F = frameAt(S.frames, T), G = frameAt(BASE.frames, T);
+  if (playing && prevMode && F.mode !== prevMode) alertMsg("UAV FLIGHT MODE: " + prevMode + " TO " + F.mode + (F.mode === "RTL" ? " (link-loss failsafe)" : ""), "#ffb23e");
+  prevMode = F.mode;
+  // drones
+  uav.position.copy(V3(F.x, F.y, F.alt)); belief.position.copy(V3(F.ex, F.ey, F.alt)); ghost.position.copy(V3(G.x, G.y, G.alt));
+  const hd = -Math.atan2(F.vx, F.vy); uav.rotation.y = belief.rotation.y = hd; ghost.rotation.y = -Math.atan2(G.vx, G.vy);
+  uav.rotation.z = THREE.MathUtils.clamp(-F.vx * .01, -.15, .15);
+  [uav, belief, ghost, friendly].forEach(d => d.rotors.forEach(r => r.rotation.z += .8));
+  uav.led.material.color.setHex(Math.sin(now * .012) > 0 ? 0xff2a3a : 0x330006);
+  dropLine.geometry.setFromPoints([uav.position, uav.position.clone().setY(0)]);
+  droneShadowDot.position.copy(uav.position).setY(.8);
+  const off = Math.hypot(F.x - F.ex, F.y - F.ey) > 12;
+  belief.visible = lblBelief.visible = ekLine.visible = off;
+  ekLine.geometry.setFromPoints([uav.position, belief.position]); ekLine.computeLineDistances();
+  const showG = document.getElementById("ghostChk").checked && S.name !== "BASELINE" && T > ENGAGE_T;
+  ghost.visible = lblGhost.visible = showG || duel; dyn.forEach(o => { if (o.userData.ghost) o.visible = showG; });
+  const ang = S.friendly_phase + W.friendly_speed / W.friendly_radius * T;
+  friendly.position.copy(V3(W.friendly_radius * Math.cos(ang), W.friendly_radius * Math.sin(ang), 35)); friendly.rotation.y = -ang;
+  if (F.i !== lastTrailIdx) {
+    if (trail) scene.remove(trail); if (beliefTrail) scene.remove(beliefTrail);
+    trail = addDyn(pathLine(S.frames, F.i, 1, 2, COL.red, 1)); trail.material.linewidth = 2;
+    beliefTrail = addDyn(pathLine(S.frames, F.i, 3, 4, COL.cyan, .7)); beliefTrail.visible = off || S.effect === "GNSS_SPOOF";
+    lastTrailIdx = F.i;
+  }
+  // operator link + effect visuals
+  const linkDown = S.effect === "COMM_DOS" && F.active;
+  c2Link.geometry.setFromPoints([gcs.position.clone().setY(26), uav.position]); c2Link.computeLineDistances();
+  c2Link.material.color.setHex(linkDown ? COL.red : COL.green); c2Link.material.opacity = linkDown ? .4 : .65;
+  lblGcs.el.textContent = linkDown ? "HOSTILE OPERATOR · LINK DENIED (sim)" : "HOSTILE OPERATOR";
+  packetClock += dt * speed;
+  if (playing && packetClock > 1.2) {    // a sample heartbeat every ~1.2 s of sim time
+    packetClock = 0;
+    // shown as lost when the recording says the UAV received no heartbeat around its arrival time
+    const lost = linkDown && frameAt(S.frames, T + 1).hb > 0.45;
+    sendPacket(gcs.position.clone().setY(26), uav.position, COL.green, 1, null, lost ? .45 : null); }
+  const beamOn = F.active && !!S.effect;
+  effectBeam.geometry.setFromPoints([STATION_TOP, uav.position]);
+  effectBeam.material.color.setHex(S.effect === "GNSS_SPOOF" || S.effect === "UNAUTH_CMD" ? COL.violet : COL.amber);
+  effectBeam.material.opacity = beamOn ? .55 + .35 * Math.sin(now * .02) : 0;
+  const area = beamOn && (S.effect === "GNSS_SPOOF" || S.effect === "COMM_DOS");
+  dome.material.opacity += ((area ? .12 + .05 * Math.sin(now * .004) : 0) - dome.material.opacity) * .1;
+  dome.material.color.setHex(S.effect === "COMM_DOS" ? COL.amber : COL.violet); areaRing.material.opacity = area ? .55 : .18;
+  shieldFlash = Math.max(0, shieldFlash - dt * 1.5); shield.position.copy(uav.position); shield.material.opacity = shieldFlash * .35;
+  // ambience: radar spin, steam, flag, clouds, airspace pulse when breached
+  radarPanel.rotation.y = now * .0015;
+  if (night) { const on = Math.sin(now * .004) > .3; beacons.forEach(b => b.material.color.setHex(on ? 0xff2a2a : 0x330000)); }
+  steam.forEach(s => { const a = (now * .00008 + s.userData.phase) % 1; s.position.copy(s.userData.tower).add(new THREE.Vector3(a * 60, a * 130, -a * 20));
+    const w = 30 + a * 120; s.scale.set(w, w * .6, 1); s.material.opacity = .55 * (1 - a); });
+  smoke.forEach(s => { const a = (now * .00012 + s.userData.phase) % 1; s.position.copy(s.userData.base).add(new THREE.Vector3(a * 34, a * 70, -a * 12));
+    const w = 7 + a * 34; s.scale.set(w, w * .7, 1); s.material.opacity = .45 * (1 - a); });
+  flag.rotation.y = Math.sin(now * .003) * .25;
+  turbines.forEach((h, i) => h.rotation.z += .012 * (1 + (i % 3) * .12));
+  // danger mood: a smooth red vignette builds through runs where the hostile mission succeeds
+  { const oc = S && S.result ? S.result.outcome : null, prog = tEnd() ? Math.min(1, T / tEnd()) : 0;
+    const base = oc === "COMPLETED" ? 1 : oc === "DELAYED" ? .62 : 0;
+    const x = Math.max(0, Math.min(1, (prog - .35) / .6)), ramp = x * x * (3 - 2 * x);   // smoothstep
+    const pulse = base ? 1 + .06 * Math.sin(now * .006) : 1;
+    dangerLevel += (base * ramp * pulse - dangerLevel) * .06;
+    const dg = document.getElementById("danger"); if (dg) dg.style.opacity = dangerLevel.toFixed(3); }
+  walkers.forEach(w => { const a = Math.sin(now * w.sp + w.ph); w.g.position.copy(V3(w.x, w.y0 + a * w.span, 0)); w.g.rotation.y = a >= 0 ? 0 : Math.PI; });
+  movers.forEach(mv => { if (mv.axis === "road") { const t = (now * .004) % 160; mv.g.position.copy(V3(24, -300 + t, 0)); }
+    else { const ang = now * .0006; mv.g.position.copy(V3(Math.cos(ang) * 125, Math.sin(ang) * 125, 0)); mv.g.rotation.y = -ang + Math.PI / 2; } });
+  clouds.forEach((c, i) => { c.position.x += .04 + (i % 3) * .02; if (c.position.x > 7500) c.position.x = -7500;
+    c.visible = camMode !== "top"; });
+  const inside = Math.hypot(F.x, F.y) < W.protected_radius;
+  prot.material.opacity = inside ? .16 + .08 * Math.sin(now * .012) : .07; protTop.material.opacity = inside ? .9 : .55;
+  if (performance.now() > alertUntil) alertEl.style.opacity = 0;
+  // duel headers
+  if (duel) {
+    document.getElementById("paneLtxt").textContent = `range to asset ${Math.hypot(G.x, G.y).toFixed(0)} m · ${G.mode}`;
+    document.getElementById("paneRtitle").textContent = "WITH " + STORY[S.name][0].toUpperCase();
+    document.getElementById("paneRtxt").textContent = `range to asset ${Math.hypot(F.x, F.y).toFixed(0)} m · ${F.mode}`;
+  }
+
+  updateMission(F, now, dt); updateChain(F); updateGlow(F, now); drawMinimap(F); updateTactical(F, now); updatePackets(); updatePanels(F); updateCamera(now); render(); updateLabels();
+  // end of run: stamp, or the next briefing stop
+  if (T >= tEnd() && lastT < T && !stampShown) { stampShown = true;
+    if (mode === "brief") { showStamp(); tourHold = now + 9000; } else showStamp(); }
+  if (mode === "brief" && tourHold && now > tourHold) { tourHold = 0; hide("stamp"); tourIdx++; tourStep(); }
+  lastT = T; requestAnimationFrame(tick);
+}
+function render() {
+  const w = innerWidth, h = innerHeight;
+  if (!duel) { camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); renderer.render(scene, camera); return; }
+  // Duel view: left half = baseline ghost camera, right half = attacked UAV camera
+  renderer.setScissorTest(true);
+  camB.aspect = camera.aspect = (w / 2) / h; camB.updateProjectionMatrix(); camera.updateProjectionMatrix();
+  // left pane shows only the baseline drone (drawn solid), right pane only the attacked drone
+  const vis = [uav.visible, belief.visible, ghost.visible, trail.visible, beliefTrail.visible, ekLine.visible];
+  const gm = []; ghost.traverse(o => { if (o.material) { gm.push([o.material, o.material.opacity]); o.material.opacity = 1; } });
+  uav.visible = belief.visible = trail.visible = beliefTrail.visible = ekLine.visible = false; ghost.visible = true;
+  renderer.setViewport(0, 0, w / 2, h); renderer.setScissor(0, 0, w / 2, h); renderer.render(scene, camB);
+  gm.forEach(([m, o]) => m.opacity = o);
+  [uav.visible, belief.visible, , trail.visible, beliefTrail.visible, ekLine.visible] = vis; ghost.visible = false;
+  renderer.setViewport(w / 2, 0, w / 2, h); renderer.setScissor(w / 2, 0, w / 2, h); renderer.render(scene, camera);
+  ghost.visible = vis[2];
+}
+
+buildWall();
+document.body.classList.add("hud");
+introUntil = performance.now() + 2600;
+startOps(false);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

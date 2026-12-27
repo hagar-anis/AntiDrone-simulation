@@ -1,0 +1,83 @@
+{"t": 0.0, "module": "scenario", "event": "START UNAUTH_CMD", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["landing site = approved landing zone (-650,650) m"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: UNAUTH_CMD", "intended_effect": "Deliver a forged 'land at approved site' command (interruption + recovery at a safe location).", "engagement": 1}
+{"t": 82.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 82.5, "module": "monitor", "event": "EFFECT_OBSERVED", "evidence": "telemetry reports mode LAND"}
+{"t": 84.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 86.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 87.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 89.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 91.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 93.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 95.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 97.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 99.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 101.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 103.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 105.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 106.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 108.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 110.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 112.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 114.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 116.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 118.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 120.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 122.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 124.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 125.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 127.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 129.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 131.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 133.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 135.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 137.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 139.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 141.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 143.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 144.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 146.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 148.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 150.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 152.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 154.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 156.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 158.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 160.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 162.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 163.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 165.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 167.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 169.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 171.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 173.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 175.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 177.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 179.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 181.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 182.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 184.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 186.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 188.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 190.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 192.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 194.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 196.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 198.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 200.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 201.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 203.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 205.7, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 207.6, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 209.5, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 211.4, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 213.3, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 215.2, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 217.1, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 219.0, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 220.9, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 222.8, "module": "uav", "event": "injected LAND_AT -> ACCEPTED"}
+{"t": 223.0, "module": "decision", "event": "EFFECT_CEASED: UAV on ground"}
+{"t": 224.0, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): INTERRUPTED", "end_reason": "UAV landed"}

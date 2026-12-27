@@ -1,0 +1,26 @@
+{"t": 0.0, "module": "scenario", "event": "START REPLAY", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["replayed command re-targets an earlier, already-flown waypoint"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: REPLAY", "intended_effect": "Re-deliver an old genuine 'go to waypoint 0' command so the UAV keeps re-flying the ingress leg (delay / denial).", "engagement": 1}
+{"t": 82.2, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 97.6, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 105.5, "module": "monitor", "event": "EFFECT_OBSERVED", "evidence": "track range opening (UAV moving away)"}
+{"t": 113.0, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 128.4, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 143.8, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 159.2, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 174.6, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 190.0, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 205.4, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 220.8, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 236.2, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 251.6, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 267.0, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 282.4, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 297.8, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 313.2, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 328.6, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 344.0, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 359.4, "module": "uav", "event": "injected SET_WP -> ACCEPTED"}
+{"t": 360.1, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): INTERRUPTED", "end_reason": "endurance exhausted"}

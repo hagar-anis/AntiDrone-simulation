@@ -1,0 +1,8 @@
+{"t": 0.0, "module": "scenario", "event": "START COMM_DOS_PARTIAL", "seed": 6, "launch": [-1377.3, -1083.0]}
+{"t": 79.0, "module": "monitor", "event": "ANOMALY: unauthorised track inside warning zone", "range_m": 791.7}
+{"t": 82.0, "module": "decision", "event": "THREAT_IDENTIFIED", "range_m": 756.6, "closing_mps": 11.86, "cpa_m": 50.3}
+{"t": 82.0, "module": "safety", "event": "AUTHORISATION/SAFETY CHECK PASSED", "reasons": ["predicted failsafe = return toward presumed launch area", "UNINTENDED RISK: area effect also degrades friendly drone link"]}
+{"t": 82.0, "module": "decision", "event": "EFFECT_ENGAGED: COMM_DOS", "intended_effect": "Deny command/telemetry link so the UAV triggers its link-loss failsafe (return-to-launch) (interruption).", "engagement": 1}
+{"t": 112.5, "module": "monitor", "event": "EFFECT_NOT_OBSERVED after 30 s"}
+{"t": 122.0, "module": "monitor", "event": "EFFECT_OBSERVED", "evidence": "telemetry reports mode RTL"}
+{"t": 178.4, "module": "evaluation", "event": "MISSION_OUTCOME (pre-baseline): COMPLETED", "end_reason": "mission completed"}
